@@ -57,12 +57,12 @@ app.post("/auth/logout", async (c) => { await c.env.DB.prepare("DELETE FROM sess
 app.get("/me", async (c) => {
   const db = c.env.DB, uid = c.var.user; await db.prepare("DELETE FROM workspaces WHERE deletion_requested_at < ? AND id IN (SELECT workspace_id FROM members WHERE user_id = ?)").bind(new Date(Date.now() - 7 * 864e5).toISOString(), uid).run();
   const [u, w] = await db.batch<any>([db.prepare("SELECT display_name, locale FROM users WHERE id = ?").bind(uid), db.prepare("SELECT m.workspace_id id, m.role, e.data FROM members m JOIN workspaces w ON w.id = m.workspace_id JOIN entities e ON e.workspace_id = m.workspace_id AND e.kind = 'workspace' WHERE m.user_id = ? ORDER BY w.created_at").bind(uid)]);
-  return c.json({ user_id: uid, email: "", platform_admin: false, profile: u!.results[0], workspaces: w!.results.map((x: any) => { const d = JSON.parse(x.data); return { id: x.id, role: x.role, name: d.name, is_demo: true, onboarding: d.onboarding }; }) });
+  return c.json({ user_id: uid, email: "", platform_admin: false, profile: u!.results[0], workspaces: w!.results.map((x: any) => { const d = JSON.parse(x.data); return { id: x.id, role: x.role, name: d.name, is_demo: false, onboarding: d.onboarding }; }) });
 });
 app.patch("/me", async (c) => { const b = await parse(c, z.object({ display_name: z.string().trim().max(120) })); await c.env.DB.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(b.display_name, c.var.user).run(); return c.json({ ok: true }); });
 app.post("/workspaces", async (c) => {
   const b = await parse(c, WorkspaceCreate), db = c.env.DB, n = await db.prepare("SELECT count(*) n FROM members WHERE user_id = ?").bind(c.var.user).first<{ n: number }>(); if (n!.n >= 3) fail("beta_limit");
-  const id = crypto.randomUUID(), state: SandboxState = { workspace: { id, ...b, email: b.email ?? null, timezone: "Asia/Phnom_Penh", locale: "km", role: "owner", is_demo: true, onboarding: { step: 2 }, retention_days: 365, daily_ai_spend_limit_micros: 0, deletion_requested_at: null, created_at: now() }, agent: DEFAULT_AGENT, faqs: [], products: [], contacts: [], convs: [], orders: [], meta: { id: "meta", seq: 0, num: 100, play: 0 } };
+  const id = crypto.randomUUID(), state: SandboxState = { workspace: { id, ...b, email: b.email ?? null, timezone: "Asia/Phnom_Penh", locale: "km", role: "owner", is_demo: false, onboarding: { step: 2 }, retention_days: 365, daily_ai_spend_limit_micros: 0, deletion_requested_at: null, created_at: now() }, agent: DEFAULT_AGENT, faqs: [], products: [], contacts: [], convs: [], orders: [], meta: { id: "meta", seq: 0, num: 100, play: 0 } };
   await db.batch([db.prepare("INSERT INTO workspaces(id, created_at) VALUES (?,?)").bind(id, now()), db.prepare("INSERT INTO members VALUES (?,?,'owner')").bind(id, c.var.user), ...insertAll(db, id, state)]); return c.json({ id }, 201);
 });
 app.all("/w/:ws/*", (c) => workspace(c)); app.all("/w/:ws", (c) => workspace(c));
@@ -96,7 +96,7 @@ async function workspace(c: Context<App>) {
   for (let i = 0; i < 4; i++) {
     const l = await load(db, ws); if (!l) return fail("not_found", 404);
     const r = await handleSandbox(l.state, method, path, body, { ai: path === "/playground" && ai.name === rulesProvider.name ? null : ai, userId: c.var.user, members, blocked: (x) => blockedBy(x, x.provider === "messenger" ? pageLive(c.env, page) : telegramLive(conn)), connectionName: (x) => (x.provider === "messenger" ? page?.display_name : conn?.display_name) });
-    if (!write || (await save(db, ws, l))) return c.json(path === "" && !write ? { ...r, role: m.role } : r);
+    if (!write || (await save(db, ws, l))) return c.json(path === "" && !write ? { ...r, role: m.role, is_demo: false } : r);
   }
   return fail("conversation_changed");
 }

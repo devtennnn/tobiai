@@ -30,9 +30,9 @@ function Preview() {
     [t("ម៉ោងបើក","Hours"),t("ហាងបើកម៉ោងប៉ុន្មាន?","When do you open?"),t("ហាងបើករាល់ថ្ងៃ ពីម៉ោង ៨ ព្រឹក ដល់ ៧ យប់។","We're open daily from 8 am to 7 pm.")],
     [t("ការទូទាត់","Payment"),t("អាចស្កេនបានទេ?","Can I pay by QR?"),t("បានបង! អាចបង់តាម KHQR ពេលទទួលទំនិញ។","Yes! You can pay by KHQR on delivery.")]
   ] : [
-    [t("តម្លៃបន្ទប់","Room rates"),t("សួស្តីបង បន្ទប់មួយយប់តម្លៃប៉ុន្មាន?","Hi! How much is a room for one night?"),t("សួស្តីបង 😊 បន្ទប់គ្រែធំតម្លៃ $25 ក្នុងមួយយប់។ បងចង់ស្នាក់នៅថ្ងៃណាដែរ?","Hi 😊 A double room is $25 a night. When would you like to stay?")],
-    [t("ចំណតឡាន","Parking"),t("មានចំណតឡានទេបង?","Is there a car park?"),t("មានបង! ភ្ញៀវស្នាក់នៅអាចចតឡានដោយឥតគិតថ្លៃ។","Yes, parking is free for all our guests.")],
-    [t("ម៉ោងចូល","Check-in"),t("អាចចូលបន្ទប់ម៉ោងប៉ុន្មាន?","When can I check in?"),t("បងអាចចូលបន្ទប់ចាប់ពីម៉ោង ២ រសៀល ហើយចេញមុនម៉ោង ១២ ថ្ងៃត្រង់។","Check-in starts at 2 pm. Check-out is by noon.")]
+    [t("សេវាកម្ម","Services"),t("បង មានសេវាអ្វីខ្លះ?","What services do you offer?"),t("យើងមានសេវារចនាឡូហ្គោ និងផ្ទាំងផ្សព្វផ្សាយបង។","We design logos and posters.")],
+    [t("របៀបចាប់ផ្តើម","Getting started"),t("ត្រូវផ្ញើអ្វីខ្លះ?","What should I send?"),t("សូមផ្ញើឈ្មោះអាជីវកម្ម និងពណ៌ដែលបងចូលចិត្ត។","Please send your business name and preferred colors.")],
+    [t("ឯកសារ","Files"),t("អាចយកជា PNG បានអត់?","Can I get a PNG?"),t("បានបង យើងផ្ដល់ជូនទាំង PNG និង SVG។","Yes, we provide both PNG and SVG files.")]
   ];
   return <div className="sample">
     <div className="switches">{["Messenger","Telegram"].map((p,i)=><button key={p} aria-pressed={tg===!!i} onClick={()=>{setTg(!!i);select(0)}}><Channel p={p.toLowerCase()}/>{p}</button>)}</div>

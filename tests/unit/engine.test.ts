@@ -155,3 +155,11 @@ describe("workspace knowledge", () => {
     expect(retrieve(input)[0]?.kind).toBe("business");
   });
 });
+it("keeps stay instructions out of workspaces without rooms", async () => {
+  const empty = base("What services do you offer?", {businessName:"Test",catalog:[],faqs:[],agent:{...ICON_HOTEL.agent,business_facts:[]}});
+  expect(systemPrompt(empty,[])).not.toMatch(/room|check.in|stay details/i);
+  let calls = 0;
+  const result = await runEngine(empty,{name:"mock",async generate(){calls++; throw Error();}});
+  expect(calls).toBe(0);
+  expect(result.action).toBe("handoff");
+});

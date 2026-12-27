@@ -24,7 +24,7 @@ export function LiveWs({ id, children }: { id: string; children: ReactNode }) {
 /** Public demo: runs entirely in this tab with fictional data. It has no network access at all. */
 export function DemoWs({ children }: { children: ReactNode }) {
   const [version, setVersion] = useState(0), demo = useRef<Call>(null); demo.current ??= createDemo(() => setVersion((v) => v + 1));
-  return <Ctx.Provider value={{ id: "demo", name: "ICON HOTEL (Demo)", role: "owner", demo: true, api: demo.current, base: "/demo", version, admin: true }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ id: "demo", name: "TOB Studio (Demo)", role: "owner", demo: true, api: demo.current, base: "/demo", version, admin: true }}>{children}</Ctx.Provider>;
 }
 /** Loads `path`, keeps the previous data while refreshing, and refetches on realtime changes. */
 export function useData<T = any>(path: string | null) {

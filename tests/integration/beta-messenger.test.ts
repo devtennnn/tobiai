@@ -70,3 +70,19 @@ it("listens to voice messages from allowed test chats only", async () => {
     await d.w("POST", `/conversations/${id}/takeover`); const n = seen.length; expect((await say("v.7")).messages.at(-1).transcript).toBeUndefined(); expect(seen).toHaveLength(n);
   } finally { vi.stubGlobal("fetch", usual); delete env.GEMINI_API_KEY; }
 }, 60_000);
+
+it("isolates live Playground knowledge and starts without industry fixtures", async () => {
+  const a = await user("StudioOne"), b = await user("StudioTwo");
+  const counts = async (client: typeof a) => (await client.w("GET","/playground")).j;
+  expect((await a.w("GET","")).j.is_demo).toBe(false);
+  expect(await counts(a)).toMatchObject({name:"StudioOne",faqs:0,items:0,facts:0});
+  const question = "What is included?";
+  for (const [company,answer] of [[a,"Design"],[b,"Training"]] as const) {
+    await company.w("POST","/faqs",{question,answer,keywords:[],approved:true});
+    await company.w("POST","/faqs",{question:"Hidden",answer:"Private",keywords:[],approved:false});
+    expect((await counts(company)).faqs).toBe(1);
+    if (company === a) expect((await counts(b)).faqs).toBe(0);
+  }
+  for (const [company,reply] of [[a,"Design"],[b,"Training"]] as const)
+    expect((await company.w("POST","/playground",{message:question})).j).toMatchObject({reply,source:"verified_fact"});
+});
