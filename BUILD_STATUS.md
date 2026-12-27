@@ -12,8 +12,8 @@ Branch `devtennnn/kind-hamilton-b56l7z`. No production deployment. No provider, 
 | Safari on iPhone and Mac | Not tested |
 | Knowledge, agent settings, Playground, guards | Implemented and locally tested with the rule engine |
 | Gemini replies | **Verified live** on the beta with `gemini-3.1-flash-lite` (2026-12-27): the five ICON HOTEL cases plus English, Khmer-Latin, negotiation and prompt-injection questions. Conversation summaries: tested with stubs only |
-| Messenger | Implemented and tested with signed fixtures; awaiting Meta app, then App Review for outside merchants |
-| Telegram Business | **Beta:** bot `@TOBAI_KH_bot` verified, webhook registered 2026-12-27, wrong secrets refused. Account linking and a real message are **not tested yet**. Automatic replies are not built into the beta. Postgres version: tested with fixtures |
+| Messenger | **Beta (current focus):** one Page (`META_PAGE_ID`) can deliver into one approved workspace; staff replies need `META_PAGE_ACCESS_TOKEN` (not set yet). Real webhooks were received on 2026-12-27; inbox delivery and replies are tested with signed fixtures only. Outside merchants need Meta App Review |
+| Telegram Business | **Paused by the owner** (needs a paid Telegram plan). **Beta:** bot `@TOBAI_KH_bot` verified, webhook registered 2026-12-27, wrong secrets refused. Account linking and a real message are **not tested yet**. Automatic replies are not built into the beta. Postgres version: tested with fixtures |
 | Products, photos, orders, bookings, analytics | Implemented and locally tested |
 | Quotas, trial, KHQR invoices | Implemented and locally tested; purchase disabled until merchant details exist |
 | Terms and privacy | Draft text; needs business details and legal review |

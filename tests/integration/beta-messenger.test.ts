@@ -1,29 +1,46 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { createHmac } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { getPlatformProxy } from "wrangler";
 import worker, { type Env } from "../../apps/beta/src/index.ts";
-const env = { META_PAGE_ID: "123", META_VERIFY_TOKEN: "test-only", META_APP_SECRET: "fixture" } as Env;
-const url = "https://example.org/webhooks/meta";
-const get = (token: string, e = env) => worker.fetch(new Request(url + "?hub.mode=subscribe&hub.challenge=456&hub.verify_token=" + token) as never, e, {} as never);
-const post = (body: string, key = env.META_APP_SECRET!) => worker.fetch(new Request(url, {
-  method: "POST", body, headers: { "X-Hub-Signature-256": "sha256=" + createHmac("sha256", key).update(body).digest("hex") }
-}) as never, env, {} as never);
-it("requires configuration and the correct verification token", async () => {
-  expect((await get("test-only", {} as Env)).status).toBe(503);
-  expect((await get("wrong")).status).toBe(403);
-  expect(await (await get("test-only")).text()).toBe("456");
+const B = "https://tob-ai-beta.example", PAGE = "123", PAGE_TOKEN = "PAGE-TOKEN-NOT-REAL"; let env: Env, stop: () => Promise<void>, n = 0; const calls: { url: string; auth: string | null; body: any }[] = []; let reply: () => Response | undefined = () => undefined;
+const call = async (path: string, init: RequestInit = {}) => worker.fetch!(new Request(B + path, init) as never, env, {} as never);
+const hook = (body: unknown, key = "fixture") => { const raw = typeof body === "string" ? body : JSON.stringify(body); return call("/webhooks/meta", { method: "POST", body: raw, headers: { "X-Hub-Signature-256": `sha256=${createHmac("sha256", key).update(raw).digest("hex")}` } }); };
+const ev = (user: string, m: object, page = PAGE, at = Date.now()) => ({ id: page, time: at, messaging: [{ sender: { id: user }, recipient: { id: page }, timestamp: at, ...m }] }), msg = (user: string, mid: string, text: string, page = PAGE, at?: number) => ({ object: "page", entry: [ev(user, { message: { mid, text } }, page, at)] });
+beforeAll(async () => {
+  const p = await getPlatformProxy<Env>({ configPath: "apps/beta/wrangler.jsonc", persist: false }); stop = p.dispose; env = { DB: p.env.DB, META_PAGE_ID: PAGE, META_VERIFY_TOKEN: "test-only", META_APP_SECRET: "fixture" };
+  for (const f of readdirSync("apps/beta/migrations").sort()) await env.DB.batch(readFileSync(`apps/beta/migrations/${f}`, "utf8").replace(/^--.*$/gm, "").split(/;\s*$/m).map((x) => x.trim()).filter(Boolean).map((x) => env.DB.prepare(x)));
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => { calls.push({ url: String(url), auth: new Headers(init.headers).get("authorization"), body: init.body ? JSON.parse(String(init.body)) : null }); if (!String(url).startsWith("https://graph.facebook.com/v27.0/")) throw new Error("unexpected call"); const r = reply(); if (r) return r; return String(url).includes("/me?") ? Response.json({ id: PAGE, name: "AROM Test" }) : Response.json({ message_id: `out.${++n}` }); });
+}, 60_000);
+afterAll(async () => { vi.unstubAllGlobals(); await stop?.(); }); beforeEach(() => { calls.length = 0; reply = () => undefined; delete env.META_PAGE_ACCESS_TOKEN; });
+async function user(name: string) { const r = await call("/api/auth/signup", { method: "POST", headers: { origin: B, "content-type": "application/json", "cf-connecting-ip": name }, body: JSON.stringify({ name }) }), cookie = r.headers.get("set-cookie")!.split(";")[0]!; const api = async (m: string, p: string, b?: unknown) => { const x = await call(`/api${p}`, { method: m, headers: { origin: B, cookie, ...(b ? { "content-type": "application/json" } : {}) }, ...(b ? { body: JSON.stringify(b) } : {}) }); return { s: x.status, j: (await x.json().catch(() => null)) as any }; }; const ws = (await api("POST", "/workspaces", { name, business_type: "service" })).j.id as string; return { ws, w: (m: string, p: string, b?: unknown) => api(m, `/w/${ws}${p}`, b) }; }
+/** What the operator does after recognising the owner's claim code. */
+const approve = (code: string) => env.DB.prepare("INSERT INTO messenger_pages(page_id, id, workspace_id, status, created_at) SELECT ?, ?, workspace_id, 'active', ? FROM messenger_claims WHERE code = ?").bind(PAGE, crypto.randomUUID(), new Date().toISOString(), code).run();
+const first = async (u: Awaited<ReturnType<typeof user>>) => (await u.w("GET", `/conversations/${(await u.w("GET", "/conversations")).j.conversations[0].id}`)).j;
+
+it("verifies the challenge and refuses forged, malformed or unconfigured calls", async () => {
+  const get = (t: string) => call(`/webhooks/meta?hub.mode=subscribe&hub.challenge=456&hub.verify_token=${t}`); expect(await (await get("test-only")).text()).toBe("456"); expect((await get("wrong")).status).toBe(403);
+  expect((await hook(msg("9", "x", "hi"), "bad")).status).toBe(403); expect((await hook("{")).status).toBe(400); const keep = env.META_APP_SECRET; env.META_APP_SECRET = undefined; expect((await get("test-only")).status).toBe(503); env.META_APP_SECRET = keep;
 });
-it("rejects forged or malformed deliveries", async () => {
-  expect((await post("{}", "incorrect")).status).toBe(403);
-  expect((await post("{")).status).toBe(400);
+it("claiming grants nothing; nothing is stored until the Page is approved", async () => {
+  const thief = await user("thief"); expect((await thief.w("POST", "/connections/messenger/claim")).j.code).toMatch(/^MS-/); expect((await hook(msg("900", "early.1", "PRIVATE TEXT"))).status).toBe(200); expect((await env.DB.prepare("SELECT count(*) n FROM entities WHERE data LIKE '%PRIVATE TEXT%'").first<{ n: number }>())!.n).toBe(0); expect((await thief.w("GET", "/conversations")).j.conversations).toHaveLength(0);
 });
-it("only counts the exact test phrase on the configured page, without sending or logging user data", async () => {
-  const log = vi.spyOn(console, "info").mockImplementation(() => {});
-  const send = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected send"));
-  const item = (id: string, text: string, echo = false) => ({ id, messaging: [{ recipient: { id }, sender: { id: "999" }, message: { mid: "a", text, is_echo: echo } }] });
-  try {
-    const body = JSON.stringify({ object: "page", entry: [item("123", "សួស្តី"), item("124", "TOB-TEST"), item("123", "TOB-TEST", true), item("123", "TOB-TEST")] });
-    expect((await post(body)).status).toBe(200);
-    expect(log.mock.calls).toEqual([[JSON.stringify({ event: "messenger_pilot_received", count: 1 })]]);
-    expect(send).not.toHaveBeenCalled();
-  } finally { log.mockRestore(); send.mockRestore(); }
+let u: Awaited<ReturnType<typeof user>>;
+it("puts Page messages in the approved inbox once, never answers, and says replies need a token", async () => {
+  u = await user("arom"); const { code } = (await u.w("POST", "/connections/messenger/claim")).j; await approve(code); expect((await u.w("GET", "/connections")).j).toMatchObject({ messenger: null, connections: [{ provider: "messenger", status: "active", automation_enabled: false }] });
+  await u.w("PUT", "/agent", { ...(await u.w("GET", "/agent")).j, mode: "auto" }); const both = { object: "page", entry: [...msg("901", "m.1", "សួស្តី").entry, ...msg("901", "m.2", "នៅទេ?").entry, ...msg("901", "other.1", "wrong page", "124").entry] }; await hook(both); await hook(both);
+  const d = await first(u); expect(d.messages.map((m: any) => m.body)).toEqual(["សួស្តី", "នៅទេ?"]); expect(d.suggestion).toBeNull(); expect(d.conversation).toMatchObject({ provider: "messenger", blocked: "messenger_receive_only", connection_name: "Facebook Page" }); expect(JSON.stringify(d)).not.toContain("chat_id"); expect(calls).toHaveLength(0);
+  const b = await user("other"); expect((await b.w("GET", "/conversations")).j.conversations).toHaveLength(0); expect((await b.w("POST", "/connections/messenger/claim")).j.error).toBe("page_already_claimed"); expect((await b.w("POST", `/conversations/${d.conversation.id}/messages`, { body: "x", client_key: "12345678" })).s).toBe(404);
+});
+it("staff reply once, only to an allowed test chat, with receipts and outside replies", async () => {
+  env.META_PAGE_ACCESS_TOKEN = PAGE_TOKEN; let d = await first(u); const id = d.conversation.id, say = (k: string, body = "ជំរាបសួរ") => u.w("POST", `/conversations/${id}/messages`, { body, client_key: `key-${k}-0000` }); expect((await say("a")).j.error).toBe("test_account_required"); expect(calls).toHaveLength(0); await u.w("POST", `/conversations/${id}/allow-send`, { allow: true });
+  expect((await say("b")).j.message.status).toBe("accepted"); await say("b"); expect(calls).toHaveLength(1); expect(calls[0]).toMatchObject({ auth: `Bearer ${PAGE_TOKEN}`, body: { recipient: { id: "901" }, messaging_type: "RESPONSE", message: { text: "ជំរាបសួរ" } } }); expect(calls[0]!.url).not.toContain(PAGE_TOKEN);
+  await hook({ object: "page", entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: "901" }, timestamp: Date.now(), message: { mid: "out.1", text: "ជំរាបសួរ", is_echo: true } }] }] }); await hook({ object: "page", entry: [ev("901", { read: { watermark: Date.now() + 1000 } })] }); d = await first(u); expect(d.messages).toHaveLength(3); expect(d.messages[2].read_at).toBeTruthy();
+  await hook({ object: "page", entry: [{ id: PAGE, messaging: [{ sender: { id: PAGE }, recipient: { id: "901" }, timestamp: Date.now(), message: { mid: "human.1", text: "ពី Page", is_echo: true } }] }] }); expect((await first(u)).messages.at(-1)).toMatchObject({ sender: "external_staff", body: "ពី Page" });
+});
+it("closed window, lost answers and bad tokens fail safely", async () => {
+  env.META_PAGE_ACCESS_TOKEN = PAGE_TOKEN; await hook(msg("902", "old.1", "old", PAGE, Date.now() - 25 * 3600_000)); const id = (await u.w("GET", "/conversations")).j.conversations[0].id, say = (k: string) => u.w("POST", `/conversations/${id}/messages`, { body: "hi", client_key: `z-${k}-000000` }); await u.w("POST", `/conversations/${id}/allow-send`, { allow: true }); expect((await say("a")).j.error).toBe("window_closed"); await hook(msg("902", "new.1", "new"));
+  reply = () => { throw new Error("timeout"); }; expect((await say("b")).j.message.status).toBe("unknown"); const c = calls.length; await say("b"); expect(calls).toHaveLength(c); reply = () => Response.json({ error: { code: 190 } }, { status: 400 }); expect((await say("c")).j.message).toMatchObject({ status: "failed", error_code: "token_expired" }); const conn = (await u.w("GET", "/connections")).j.connections[0]; expect(conn.status).toBe("error");
+  reply = () => Response.json({ id: "999", name: "Another" }); expect((await u.w("POST", `/connections/${conn.id}/check`)).j.state).toBe("wrong_page_token"); reply = () => undefined; expect((await u.w("POST", `/connections/${conn.id}/check`)).j.ok).toBe(true); expect((await u.w("GET", "/connections")).j.connections[0]).toMatchObject({ status: "active", display_name: "AROM Test" });
+  await u.w("DELETE", `/connections/${conn.id}`); await hook(msg("903", "gone.1", "after disconnect")); expect((await u.w("GET", "/conversations")).j.conversations).toHaveLength(2);
 });

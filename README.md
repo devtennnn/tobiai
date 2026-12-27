@@ -60,6 +60,8 @@ Without `GEMINI_API_KEY` in `.env.local`, local replies come from a labelled rul
 - Rows are JSON per item in `entities`. Changes are written in one D1 batch guarded by a workspace version, so concurrent edits cannot overwrite each other silently.
 - Limits per workspace: 200 FAQs, 200 products, 300 contacts, 100 chats, 2,000 messages.
 - Telegram: only `@TOBAI_KH_bot` is accepted (`EXPECTED_BOT`). The AI never replies by itself; staff messages go out only to chats the owner marked as a consenting test account. An AI draft for a real chat is made only when staff press the button, because it sends that text to Google.
+- Messenger: one Page, set by `META_PAGE_ID`. Because registration is public, a workspace only gets a claim code; the operator binds the Page: `INSERT INTO messenger_pages(page_id, id, workspace_id, status, created_at) SELECT '<META_PAGE_ID>', '<new uuid>', workspace_id, 'active', '<ISO time>' FROM messenger_claims WHERE code = '<code>'`. Before that, incoming messages are acknowledged and not stored. Replies need the secret `META_PAGE_ACCESS_TOKEN`, are written by staff, and go only to chats the owner allowed.
+- Gemini: 50 calls a day per workspace (`GEMINI_CALLS_PER_WORKSPACE`), 200 in total (`GEMINI_CALLS_PER_DAY`).
 - `POST /api/ops/telegram` checks the bot or registers the webhook. It needs a single-use token whose SHA-256 was inserted into `ops_tokens`, so only someone with D1 write access can use it. It refuses another bot or a foreign webhook and never drops pending updates.
 - Optional: `cd apps/beta && npx wrangler secret put GEMINI_API_KEY` turns on real AI, capped at 200 calls a day for the whole beta. Without it the labelled rule engine answers.
 

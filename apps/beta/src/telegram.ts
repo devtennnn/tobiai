@@ -1,39 +1,26 @@
 /** Telegram Business on D1. Nothing here answers customers by itself: every customer message is sent by a person pressing Send. */
 import type { Context } from "hono";
 import { z } from "zod";
-import { SandboxError, SendMessage, type SandboxState } from "@tob/shared";
+import { SandboxError } from "@tob/shared";
 import { randomToken, safeEqual, sha256 } from "../../api/src/crypto.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { getBusinessConnection, parseBusinessUpdate, telegramDisplayName, telegramSend, TELEGRAM_UPDATES, tg, type TgConnection, type TgUpdate } from "../../api/src/channels/telegram.ts";
-import { windowOpen } from "../../api/src/channels/types.ts";
-import { load, save } from "./store.ts";
+import { applyEvent, fail, log, mutate, now, sendOnce, type Live } from "./channel.ts";
+import { messengerStatus } from "./messenger.ts";
+import { load } from "./store.ts";
 import type { App, Env } from "./index.ts";
 
 /** The only bot this deployment may use. A token for any other bot is refused. */
 export const EXPECTED_BOT = "TOBAI_KH_bot";
-const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, now = () => new Date().toISOString(), log = (event: string, d: object = {}) => console.log(JSON.stringify({ event, ...d }));
 export const username = (e: Env) => (e.TELEGRAM_BOT_USERNAME ?? "").trim().replace(/^@/, "");
 export const configured = (e: Env) => !!(e.TELEGRAM_BOT_TOKEN && e.TELEGRAM_WEBHOOK_SECRET && username(e).toLowerCase() === EXPECTED_BOT.toLowerCase());
 const api = (e: Env) => ({ TELEGRAM_BOT_TOKEN: e.TELEGRAM_BOT_TOKEN }) as ApiEnv, f: typeof fetch = (i, o) => fetch(i, o);
 export interface Conn { id: string; workspace_id: string; owner_id: string; business_connection_id: string; display_name: string; status: string; is_enabled: number; can_reply: number; last_inbound_at: string | null; last_sync_at: string | null; last_error: string | null; created_at: string }
 export const connectionFor = (db: D1Database, ws: string) => db.prepare("SELECT * FROM telegram_connections WHERE workspace_id = ? AND status <> 'disconnected'").bind(ws).first<Conn>();
 
-export function blocked(c: any, conn: Conn | null): string | null {
-  if (!c.real) return null;
-  if (!conn || conn.id !== c.connection_id) return "connection_disconnected";
-  if (conn.status !== "active" || !conn.is_enabled) return "connection_inactive";
-  if (!conn.can_reply) return "no_reply_right";
-  if (!windowOpen(c.last_inbound_at ? new Date(c.last_inbound_at) : null)) return "window_closed";
-  return c.send_allowed ? null : "test_account_required";
-}
+export const telegramLive = (c: Conn | null): Live | null => c && { id: c.id, active: c.status === "active" && !!c.is_enabled, can_reply: !!c.can_reply };
 const seen = (db: D1Database, id: number) => db.prepare("INSERT INTO telegram_updates(update_id, received_at) VALUES (?,?)").bind(id, now());
 const isReplay = (e: unknown) => /UNIQUE constraint failed: telegram_updates/.test(String(e));
-/** Load → change → save, retried when another request saved first. */
-export async function mutate<T>(db: D1Database, ws: string, change: (s: SandboxState) => T, extra: () => D1PreparedStatement[] = () => []): Promise<T> {
-  for (let i = 0; i < 6; i++) { const l = await load(db, ws); if (!l) return fail("not_found", 404); const r = change(l.state); if (await save(db, ws, l, extra())) return r; await new Promise((r) => setTimeout(r, 40 * (i + 1))); }
-  return fail("conversation_changed");
-}
-
 export async function webhook(c: Context<App>): Promise<Response> {
   const e = c.env, db = e.DB;
   if (!configured(e)) return c.text("not configured", 503);
@@ -71,27 +58,7 @@ async function businessMessage(db: D1Database, u: TgUpdate): Promise<void> {
   if (!conn) { log("telegram_unknown_connection"); return; } // nothing about it is stored
   const ev = p.event;
   const extra = () => [seen(db, u.update_id), ...(ev.type === "message" ? [db.prepare("UPDATE telegram_connections SET last_inbound_at = ?, last_error = NULL WHERE id = ?").bind(now(), conn.id)] : [])];
-  let full = false;
-  await mutate(db, conn.workspace_id, (s) => {
-    let c = s.convs.find((x) => x.real && x.connection_id === conn.id && x.chat_id === ev.externalChatId);
-    if (!c) {
-      if (ev.type !== "message" && ev.type !== "outbound_echo") return;
-      if (s.convs.length >= 100) { full = true; return; }
-      const name = (ev.type === "message" && ev.senderName) || `Telegram ${ev.externalChatId.slice(-4)}`, ct = { id: crypto.randomUUID(), name, phone: null, email: null, preferences: null, tags: [], created_at: now() };
-      s.contacts.unshift(ct); // people are never merged by name
-      c = { id: crypto.randomUUID(), provider: "telegram", real: true, connection_id: conn.id, chat_id: ev.externalChatId, send_allowed: false, handler: "human", status: "open", needs_staff: false, staff_reason: null, unread_count: 0, assigned_to: null, contact_name: name, contact_id: ct.id, last_inbound_at: null, last_message_at: now(), last_message_preview: "", messages: [], notes: [], suggestion: null, pending: null, next: null, ai_summary: null }; s.convs.push(c);
-    }
-    const find = (id: string) => c.messages.find((m: any) => m.tg_id === id), refresh = () => { const l = c.messages.filter((m: any) => !m.deleted_at).at(-1); c.last_message_preview = l ? (l.body || "📎").slice(0, 140) : ""; };
-    if (ev.type === "message" || ev.type === "outbound_echo") {
-      if (find(ev.messageId)) return; const inbound = ev.type === "message";
-      if (!inbound && ev.ownApp) { const mine = c.messages.find((m: any) => m.direction === "out" && !m.tg_id && ["sending", "unknown"].includes(m.status) && m.body === ev.text); if (mine) { mine.tg_id = ev.messageId; mine.status = "accepted"; mine.error_code = null; return; } }
-      if (s.convs.reduce((n, v) => n + v.messages.length, 0) >= 2000) { full = true; return; }
-      c.messages.push({ id: crypto.randomUUID(), seq: ++s.meta.seq, tg_id: ev.messageId, direction: inbound ? "in" : "out", sender: inbound ? "customer" : ev.ownApp ? "system" : "external_staff", body: ev.text, attachments: ev.attachments.map((a) => ({ type: a.type, ...(a.name ? { name: a.name } : {}) })), status: inbound ? "received" : "accepted", error_code: null, created_at: ev.at });
-      c.messages.sort((a: any, b: any) => a.created_at.localeCompare(b.created_at) || a.seq - b.seq); c.last_message_at = now(); refresh(); c.suggestion = null;
-      if (inbound) { if (!c.last_inbound_at || ev.at > c.last_inbound_at) c.last_inbound_at = ev.at; c.unread_count++; c.needs_staff = true; c.staff_reason = "manual"; } else { c.needs_staff = false; c.unread_count = 0; }
-    } else if (ev.type === "edit") { const m = find(ev.messageId); if (m && !m.deleted_at && m.body !== ev.text) { m.body = ev.text; m.edited_at = ev.at; c.suggestion = null; refresh(); } }
-    else if (ev.type === "delete") { for (const i of ev.messageIds) { const m = find(i); if (m) { m.body = ""; m.attachments = []; m.deleted_at = now(); } } c.suggestion = null; refresh(); }
-  }, extra);
+  const full = !(await mutate(db, conn.workspace_id, (s) => applyEvent(s, { id: conn.id, provider: "telegram" }, ev), extra));
   if (full) await db.prepare("UPDATE telegram_connections SET last_error = 'beta_limit' WHERE id = ?").bind(conn.id).run();
 }
 
@@ -111,7 +78,7 @@ async function linkMessage(e: Env, u: TgUpdate): Promise<void> {
 export async function telegramRoutes(e: Env, ws: string, user: string, role: string, method: string, path: string, body: unknown, origin: string): Promise<unknown | null> {
   const db = e.DB, p = path.split("?")[0]!, conv = p.match(/^\/conversations\/([\w-]+)\/(messages|allow-send|simulate)$/), k = `${method} ${p}`;
   if (k === "GET /version") return db.prepare("SELECT version FROM workspaces WHERE id = ?").bind(ws).first();
-  if (k === "GET /connections") { const c = await connectionFor(db, ws); return { connections: c ? [{ id: c.id, provider: "telegram", display_name: c.display_name, status: c.status, automation_enabled: false, is_enabled: !!c.is_enabled, rights: { can_reply: !!c.can_reply }, last_inbound_at: c.last_inbound_at, last_sync_at: c.last_sync_at, last_error: c.last_error, created_at: c.created_at }] : [], available: { messenger: false, telegram: configured(e) }, outbound: "allowlist" }; }
+  if (k === "GET /connections") { const c = await connectionFor(db, ws), fb = await messengerStatus(e, ws); return { connections: [...(fb.connection ? [fb.connection] : []), ...(c ? [{ id: c.id, provider: "telegram", display_name: c.display_name, status: c.status, automation_enabled: false, is_enabled: !!c.is_enabled, rights: { can_reply: !!c.can_reply }, last_inbound_at: c.last_inbound_at, last_sync_at: c.last_sync_at, last_error: c.last_error, created_at: c.created_at }] : [])], messenger: fb.claim, available: { messenger: false, telegram: configured(e) }, outbound: "allowlist" }; }
   if (conv && method === "POST") {
     if (conv[2] === "allow-send") { if (role !== "owner") fail("role_required", 403); const b = z.object({ allow: z.boolean() }).safeParse(body); if (!b.success) return fail("validation", 422); return mutate(db, ws, (s) => { const c = s.convs.find((x) => x.id === conv[1] && x.real) ?? fail("not_found", 404); c.send_allowed = b.data.allow; return { ok: true }; }); }
     const l = await load(db, ws), c = l?.state.convs.find((x) => x.id === conv[1]); if (!c?.real) return null;
@@ -157,20 +124,11 @@ async function recheck(e: Env, c: Conn): Promise<"ok" | "revoked" | "unverified"
   await e.DB.prepare("DELETE FROM telegram_updates WHERE received_at < ?").bind(new Date(Date.now() - 7 * 864e5).toISOString()).run(); // Telegram stops retrying after a day
   const b = r.connection, own = String(b.user.id) === c.owner_id; await e.DB.prepare("UPDATE telegram_connections SET is_enabled = ?, can_reply = ?, last_sync_at = ? WHERE id = ?").bind(b.is_enabled && own ? 1 : 0, b.rights?.can_reply ? 1 : 0, now(), c.id).run(); return own ? "ok" : "revoked";
 }
-/** Saved as "sending" first, then sent exactly once. A lost answer becomes "unknown" and is never resent. */
 async function send(e: Env, ws: string, id: string, raw: unknown): Promise<unknown> {
-  const db = e.DB, b = SendMessage.safeParse(raw); if (!b.success) return fail("validation", 422); const before = await connectionFor(db, ws);
-  if (before && (await recheck(e, before)) === "unverified") return fail("provider_unreachable", 502); const conn = await connectionFor(db, ws), mid = crypto.randomUUID();
-  const r = await mutate(db, ws, (s) => {
-    const c = s.convs.find((x) => x.id === id) ?? fail("not_found", 404), dup = c.messages.find((x: any) => x.client_key === b.data.client_key); if (dup) return { dup, chat: "" };
-    const why = blocked(c, conn); if (why) fail(why); if (c.messages.length >= 2000) fail("beta_limit");
-    const sug = b.data.suggestion_id && c.suggestion?.id === b.data.suggestion_id ? c.suggestion : null; c.pending = sug ? (c.next && sug.body.trim() === b.data.body ? c.next : c.next ? { ...c.next, stage: "collecting" } : null) : c.pending;
-    c.messages.push({ id: mid, seq: ++s.meta.seq, direction: "out", sender: "staff", body: b.data.body, attachments: [], status: "sending", dispatched_at: now(), error_code: null, client_key: b.data.client_key, created_at: now() }); c.last_message_at = now(); c.last_message_preview = b.data.body.slice(0, 140); c.suggestion = null; c.needs_staff = false; c.staff_reason = null; c.unread_count = 0; return { dup: null, chat: c.chat_id as string };
-  });
-  if (r.dup) return { message: r.dup };
-  const out = await telegramSend(api(e), f, conn!.business_connection_id, r.chat, b.data.body); if (out.kind !== "accepted") log("telegram_send", { kind: out.kind, code: out.code });
-  if (out.kind === "rejected" && out.connection) await db.prepare("UPDATE telegram_connections SET status = 'revoked', last_error = ? WHERE id = ?").bind(out.code, conn!.id).run();
-  return { message: await mutate(db, ws, (s) => { const m = s.convs.find((x) => x.id === id)?.messages.find((x: any) => x.id === mid); if (m && m.status !== "accepted") { if (out.kind === "accepted") { m.tg_id = out.id; m.status = "accepted"; m.error_code = null; } else { m.status = out.kind === "ambiguous" ? "unknown" : "failed"; m.error_code = out.code; } } return m; }) };
+  const db = e.DB, before = await connectionFor(db, ws); if (before && (await recheck(e, before)) === "unverified") return fail("provider_unreachable", 502);
+  const conn = await connectionFor(db, ws), r = await sendOnce(db, ws, id, raw, telegramLive(conn), (chat, t) => telegramSend(api(e), f, conn!.business_connection_id, chat, t));
+  if (r.result?.kind === "rejected" && r.result.connection) await db.prepare("UPDATE telegram_connections SET status = 'revoked', last_error = ? WHERE id = ?").bind(r.result.code, conn!.id).run();
+  return { message: r.message };
 }
 
 /** Operator checks and webhook registration. Reports facts about the bot, never the token, secret or a foreign webhook address. */

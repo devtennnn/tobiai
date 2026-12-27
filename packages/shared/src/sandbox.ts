@@ -7,7 +7,7 @@ import { nightsBetween } from "./text.ts";
 /** One workspace without real channels. The public demo keeps it in memory; the free beta loads and saves it in D1. */
 export interface SandboxState { workspace: any; agent: AgentSettings; faqs: (Faq & { approved: boolean })[]; products: any[]; contacts: any[]; convs: any[]; orders: any[]; meta: { id: string; seq: number; num: number; play: number } }
 export class SandboxError extends Error { constructor(public code: string, public status = 409, public detail?: string) { super(code); } }
-export interface SandboxOptions { ai?: AiProvider | null; userId: string; members: any[]; isDemo?: boolean; blocked?: (conversation: any) => string | null; connectionName?: string }
+export interface SandboxOptions { ai?: AiProvider | null; userId: string; members: any[]; isDemo?: boolean; blocked?: (conversation: any) => string | null; connectionName?: (conversation: any) => string | undefined }
 export const DEFAULT_AGENT: AgentSettings = { agent_name: "TOB", language: "auto", tone: "friendly", customer_term: "បង", self_term: "អូន", mode: "copilot", reply_length: "short", hours: { always: true }, fallback: "អូនសុំផ្ទៀងផ្ទាត់ជាមួយបុគ្គលិកសិន រួចនឹងឆ្លើយបងវិញណា៎។", business_facts: [] };
 const text = z.object({ body: z.string().trim().min(1).max(2000) }), NewChat = z.object({ name: z.string().trim().min(1).max(100), channel: z.enum(["messenger", "telegram"]), body: z.string().trim().min(1).max(2000) });
 const LIMITS = { faqs: 200, products: 200, contacts: 300, convs: 100, orders: 500, messages: 2000 };
@@ -61,7 +61,7 @@ export async function handleSandbox(s: SandboxState, m: string, path: string, bo
     case "GET conversations": {
       const find = q.get("q");
       if (!i) return { conversations: s.convs.filter((c) => (!q.get("channel") || c.provider === q.get("channel")) && (q.get("filter") !== "unread" || c.unread_count) && (q.get("filter") !== "staff" || c.needs_staff) && (q.get("filter") !== "mine" || c.assigned_to === o.userId) && (!find || c.contact_name.includes(find) || c.messages.some((x: any) => x.body.includes(find)))).sort((x, y) => y.last_message_at.localeCompare(x.last_message_at)).map(({ messages: _m, notes: _n, chat_id: _c, ...c }) => c), next: null };
-      const c = get(s.convs, i), { messages, notes, suggestion, pending: _p, next: _x, chat_id: _c, ...rest } = c; return { conversation: { ...rest, connection_name: c.real ? o.connectionName ?? "Telegram" : "Simulation", blocked: o.blocked?.(c) ?? null, window_ends_at: null }, messages, older: null, contact: get(s.contacts, c.contact_id), identities: [{ provider: c.provider }], notes, suggestion, orders: s.orders.filter((x) => x.contact_id === c.contact_id).slice(0, 5) };
+      const c = get(s.convs, i), { messages, notes, suggestion, pending: _p, next: _x, chat_id: _c, ...rest } = c; return { conversation: { ...rest, connection_name: c.real ? o.connectionName?.(c) ?? (c.provider === "telegram" ? "Telegram" : "Facebook Page") : "Simulation", blocked: o.blocked?.(c) ?? null, window_ends_at: null }, messages, older: null, contact: get(s.contacts, c.contact_id), identities: [{ provider: c.provider }], notes, suggestion, orders: s.orders.filter((x) => x.contact_id === c.contact_id).slice(0, 5) };
     }
     case "POST conversations": {
       if (!i) { // a pretend customer; there is no real channel here
