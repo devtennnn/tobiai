@@ -68,4 +68,6 @@ npm run dev:d1
 npx wrangler login && npm run deploy:beta
 ```
 
+Every push to the production branch set in Cloudflare Workers Builds redeploys the beta. That build token has no D1 permission, so apply new files in `apps/beta/migrations` first with `npx wrangler d1 migrations apply DB --remote`.
+
 `deploy:beta` refuses any Worker or database other than the ones listed under `beta` in `tob-resources.json`. For local use put `BETA_INVITE_CODE=anything` in `apps/beta/.dev.vars`. To move to Supabase later, see the header of `scripts/import-beta.ts`: it carries over the agent, FAQs, products and customers, not simulated chats.
