@@ -52,11 +52,11 @@ Without `GEMINI_API_KEY` in `.env.local`, local replies come from a labelled rul
 
 `npm run build:beta` writes `dist/tob-ai-beta.html`: the landing page and full demo in one file, with fictional data, no account and no network calls. Changes made in it disappear on reload.
 
-## Free beta with saved data (Cloudflare D1)
+## Open registration with saved data (Cloudflare D1)
 
-`apps/beta` is a separate Worker with its own D1 database. It reuses the web app and AI engine, with simulated customers and, since 2026-12-27, real Telegram Business chats (no Facebook). It is a stepping stone, not the production backend, which remains Postgres/Supabase.
+`apps/beta` is a separate Worker with its own D1 database. It reuses the web app and AI engine, with simulated customers and, since 2026-12-27, real Telegram Business chats and a receive-only Messenger connectivity check. It is a stepping stone, not the production backend, which remains Postgres/Supabase.
 
-- Join with an invitation code, then sign in with a private key. No email or password is stored; only a hash of the key.
+- Anyone can register with a display name, then sign in with a private key. Old keys and sessions remain valid. The Worker ignores any legacy BETA_INVITE_CODE secret. No email or password is stored; only a hash of the key.
 - Rows are JSON per item in `entities`. Changes are written in one D1 batch guarded by a workspace version, so concurrent edits cannot overwrite each other silently.
 - Limits per workspace: 200 FAQs, 200 products, 300 contacts, 100 chats, 2,000 messages.
 - Telegram: only `@TOBAI_KH_bot` is accepted (`EXPECTED_BOT`). The AI never replies by itself; staff messages go out only to chats the owner marked as a consenting test account. An AI draft for a real chat is made only when staff press the button, because it sends that text to Google.
@@ -72,4 +72,4 @@ npx wrangler login && npm run deploy:beta
 
 Every push to the production branch set in Cloudflare Workers Builds redeploys the beta. That build token has no D1 permission, so apply new files in `apps/beta/migrations` first with `npx wrangler d1 migrations apply DB --remote`.
 
-`deploy:beta` refuses any Worker or database other than the ones listed under `beta` in `tob-resources.json`. For local use put `BETA_INVITE_CODE=anything` in `apps/beta/.dev.vars`. To move to Supabase later, see the header of `scripts/import-beta.ts`: it carries over the agent, FAQs, products and customers, not simulated chats.
+`deploy:beta` refuses any Worker or database other than the ones listed under `beta` in `tob-resources.json`. To move to Supabase later, see the header of `scripts/import-beta.ts`: it carries over the agent, FAQs, products and customers, not simulated chats.

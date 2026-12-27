@@ -1,16 +1,16 @@
-/** Free beta: accounts and saved data on D1, simulated chats, and Telegram Business. Receive-only Messenger pilot. */
+/** Open registration: accounts and saved data on D1, simulated chats, and Telegram Business. Receive-only Messenger pilot. */
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
-import { randomToken, safeEqual, sha256 } from "../../api/src/crypto.ts";
+import { randomToken, sha256 } from "../../api/src/crypto.ts";
 import { providerFor } from "../../api/src/gemini.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { insertAll, load, save } from "./store.ts";
 import { messengerPilot } from "./messenger.ts";
 import { blocked, connectionFor, ops, telegramRoutes, webhook } from "./telegram.ts";
 
-export interface Env { DB: D1Database; BETA_INVITE_CODE?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string }
+export interface Env { DB: D1Database; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string }
 export type App = { Bindings: Env; Variables: { user: string } };
 const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, COOKIE = "__Host-tob_beta", now = () => new Date().toISOString();
 const root = new Hono<App>(), app = root.basePath("/api");
@@ -43,8 +43,7 @@ app.get("/public/config", (c) => c.json({ error: "not_found" }, 404)); // the pa
 app.post("/ops/telegram", ops);
 app.post("/auth/signup", async (c) => {
   if (await limited(c.env.DB, `signup:${await ipKey(c)}`, 10, 3600)) fail("rate_limited", 429);
-  const b = await parse(c, z.object({ invite_code: z.string().max(100), name: z.string().trim().min(1).max(60) }));
-  if (!c.env.BETA_INVITE_CODE || !(await safeEqual(normal(b.invite_code), normal(c.env.BETA_INVITE_CODE)))) fail("invite_code_wrong", 403);
+  const b = await parse(c, z.object({ name: z.string().trim().min(1).max(60) }));
   const key = newKey(), id = crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO users(id, key_hash, display_name, created_at) VALUES (?,?,?,?)").bind(id, await sha256(normal(key)), b.name, now()).run();
   await signIn(c, id); return c.json({ key }, 201); // shown once
 });
@@ -82,7 +81,7 @@ async function workspace(c: Context<App>) {
   const members = (await db.prepare("SELECT m.user_id, m.role, u.display_name FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?").bind(ws).all()).results;
   const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body, new URL(c.req.url).origin); if (handled !== null) return c.json(handled as object);
   const conn = await connectionFor(db, ws);
-  // Gemini is optional and capped per day across the whole beta; beyond the cap the labelled rule engine answers.
+  // Gemini is optional and capped per day across the whole service; beyond the cap the labelled rule engine answers.
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
   const ai = c.env.GEMINI_API_KEY && callsAi && !(await limited(db, "gemini", Number(c.env.GEMINI_CALLS_PER_DAY ?? 200), 86400)) ? providerFor({ GEMINI_API_KEY: c.env.GEMINI_API_KEY, GEMINI_MODEL: c.env.GEMINI_MODEL, APP_ENV: "staging" } as ApiEnv, (i, o) => fetch(i, o)) : rulesProvider;
   for (let i = 0; i < 4; i++) {

@@ -1,19 +1,19 @@
-/** Free-beta test: real Worker and D1 (workerd, local). Build first: `npm run build:d1 && npx tsx tests/e2e/d1.ts` */
+/** Public registration test: real Worker and D1 (workerd, local). Build first: `npm run build:d1 && npx tsx tests/e2e/d1.ts` */
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-const dir = mkdtempSync(join(tmpdir(), "tob-d1-")), OUT = process.env.SHOTS ?? dir, B = "http://localhost:8791", CODE = "E2E-CODE-1", opt = { cwd: "apps/beta", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } }; mkdirSync(OUT, { recursive: true });
+const dir = mkdtempSync(join(tmpdir(), "tob-d1-")), OUT = process.env.SHOTS ?? dir, B = "http://localhost:8791", opt = { cwd: "apps/beta", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } }; mkdirSync(OUT, { recursive: true });
 const W = "../../node_modules/wrangler/bin/wrangler.js"; execFileSync(process.execPath, [W, "d1", "migrations", "apply", "DB", "--local", "--persist-to", dir], { ...opt, stdio: "ignore" });
-const dev = spawn(process.execPath, [W, "dev", "--port", "8791", "--persist-to", dir, "--var", `BETA_INVITE_CODE:${CODE}`], { ...opt, stdio: "ignore", detached: true });
+const dev = spawn(process.execPath, [W, "dev", "--port", "8791", "--persist-to", dir], { ...opt, stdio: "ignore", detached: true });
 let up = false; for (let i = 0; i < 60 && !up; i++) { await new Promise((r) => setTimeout(r, 500)); up = await fetch(`${B}/api/health`).then((r) => r.ok, () => false); }
 let n = 0; const fails: string[] = [], ok = (c: unknown, m: string) => { n++; if (!c) { fails.push(m); console.error("  ✗", m); } }; ok(up, "worker starts");
 const req = async (cookie: string, method: string, path: string, body?: unknown, h: Record<string, string> = {}) => { const r = await fetch(`${B}/api${path}`, { method, headers: { origin: B, cookie, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...h }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }); return { s: r.status, j: (await r.json().catch(() => null)) as any, c: r.headers.get("set-cookie") ?? "" }; };
-const join_ = async (name: string) => { const r = await req("", "POST", "/auth/signup", { invite_code: CODE, name }); return { key: r.j.key as string, cookie: r.c.split(";")[0]!, raw: r.c }; };
+const join_ = async (name: string) => { const r = await req("", "POST", "/auth/signup", { name }); return { key: r.j.key as string, cookie: r.c.split(";")[0]!, raw: r.c }; };
 async function api() {
   const hook = (h: Record<string, string>) => fetch(`${B}/webhooks/telegram`, { method: "POST", headers: h, body: "{}" }).then((r) => r.status); ok([403, 503].includes(await hook({})) && [403, 503].includes(await hook({ "x-telegram-bot-api-secret-token": "wrong" })), "webhook route is served by the Worker and refuses callers");
-  ok((await req("", "POST", "/auth/signup", { invite_code: "nope", name: "x" })).s === 403, "wrong invite code refused"); ok((await req("", "GET", "/me")).s === 401, "no session refused"); const a = await join_("A"), b = await join_("B");
+  ok((await req("", "POST", "/auth/signup", { name: "  " })).s === 422, "empty name refused"); ok((await req("", "GET", "/me")).s === 401, "no session refused"); const a = await join_("A"), b = await join_("B");
   ok(/^TOB(-[A-Z0-9]{5}){5}$/.test(a.key) && /HttpOnly/i.test(a.raw) && /Secure/i.test(a.raw) && /SameSite=Strict/i.test(a.raw), "key format and cookie flags"); ok((await req(a.cookie, "POST", "/workspaces", { name: "x", business_type: "hotel" }, { origin: "https://evil.example" })).s === 403, "foreign origin refused");
   const wa = (await req(a.cookie, "POST", "/workspaces", { name: "Hotel A", business_type: "hotel" })).j.id, wb = (await req(b.cookie, "POST", "/workspaces", { name: "Hotel B", business_type: "hotel" })).j.id, A = (m: string, p: string, x?: unknown) => req(a.cookie, m, `/w/${wa}${p}`, x);
   for (const [m, p, x] of [["GET", "", undefined], ["GET", "/faqs", undefined], ["PATCH", "", { name: "hacked" }], ["POST", "/faqs", { question: "q", answer: "a" }], ["POST", "/deletion", { confirm_name: "Hotel B" }]] as const) ok((await req(a.cookie, m, `/w/${wb}${p}`, x)).s === 404, `tenant isolation ${m} ${p}`);
@@ -27,9 +27,9 @@ async function api() {
   await req(a.cookie, "POST", "/auth/logout"); ok((await req(a.cookie, "GET", "/me")).s === 401, "logout ends the session"); let last = 0; for (let i = 0; i < 25; i++) last = (await req("", "POST", "/auth/login", { key: "x" })).s; ok(last === 429, "login is rate limited");
 }
 async function ui() {
-  const b = await chromium.launch(), p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); p.setDefaultTimeout(10_000); p.on("pageerror", (e) => ok(false, `page error ${e.message}`)); p.on("console", (m) => m.type() === "error" && !/status of 4/.test(m.text()) && ok(false, `console ${m.text().slice(0, 700).replaceAll("\n", " ")}`));
+  const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }), p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); p.setDefaultTimeout(10_000); p.on("pageerror", (e) => ok(false, `page error ${e.message}`)); p.on("console", (m) => m.type() === "error" && !/status of 4/.test(m.text()) && ok(false, `console ${m.text().slice(0, 700).replaceAll("\n", " ")}`));
   try {
-    await p.goto(`${B}/signup`); await p.getByLabel("ឈ្មោះ").fill("សាក"); await p.getByLabel("កូដអញ្ជើញ").fill(CODE); await p.getByRole("button", { name: "បង្កើតគណនី" }).click(); await p.getByText("រក្សាទុកសោរបស់អ្នក").waitFor(); await p.screenshot({ path: join(OUT, "d1-key.png") }); await p.getByRole("button", { name: /ខ្ញុំរក្សាទុកហើយ/ }).click();
+    await p.goto(`${B}/signup`); await p.getByLabel("ឈ្មោះ").fill("សាក"); ok(await p.locator("form input").count() === 1, "only a name is required"); await p.getByRole("button", { name: "បង្កើតគណនី" }).click(); await p.getByText("រក្សាទុកសោរបស់អ្នក").waitFor(); await p.screenshot({ path: join(OUT, "d1-key.png") }); await p.getByRole("button", { name: /ខ្ញុំរក្សាទុកហើយ/ }).click();
     await p.getByLabel("ឈ្មោះអាជីវកម្ម").fill("សណ្ឋាគារសាក"); await p.getByRole("button", { name: "បង្កើត និងបន្ត" }).click(); await p.getByText("2. បុគ្គលិកលក្ខណៈ AI").waitFor(); for (const step of ["3.", "4.", "5.", "6."]) { await p.getByRole("button", { name: "បន្ត", exact: true }).click(); await p.locator("h2", { hasText: step }).waitFor(); }
     await p.getByRole("button", { name: /AI ព្រាង/ }).click(); await p.getByRole("button", { name: "ទៅផ្ទាំងគ្រប់គ្រង" }).click(); await p.locator(".greet").waitFor();
     await p.goto(`${B}/app/knowledge`); await p.getByRole("button", { name: "បន្ថែមសំណួរ" }).click(); await p.locator("dialog [name=question]").fill("មានចំណតឡានទេ?"); await p.locator("dialog [name=answer]").fill("មានបង។"); await p.locator("dialog [name=keywords]").fill("ចំណតឡាន"); await p.locator("dialog .btn").first().click(); await p.locator("dialog").waitFor({ state: "detached" }); await p.reload(); await p.getByText("មានបង។").waitFor();
