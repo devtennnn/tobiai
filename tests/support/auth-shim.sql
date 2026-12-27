@@ -1,7 +1,9 @@
 -- LOCAL/TEST ONLY. Minimal stand-in for the parts of Supabase that migrations depend on.
-do $$ begin
-  if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
-  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+-- Roles are shared by the whole server, so parallel test databases may race to create them.
+do $$ declare r text; begin
+  foreach r in array array['anon','authenticated'] loop
+    begin execute format('create role %I nologin', r); exception when duplicate_object or unique_violation then null; end;
+  end loop;
 end $$;
 create schema auth; grant usage on schema auth to anon, authenticated;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text unique not null, encrypted_password text, email_confirmed_at timestamptz, created_at timestamptz default now());
