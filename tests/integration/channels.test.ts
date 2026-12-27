@@ -63,6 +63,19 @@ describe("both channels share one pipeline", () => {
   });
 });
 
+describe("policy details from provider docs", () => {
+  it("discloses automation at the start and again after a human replied, not on every message", async () => {
+    const id = next(), t = await tenant(w, `disc${id}`, { tg: id, mode: "auto" }), say = async (n: number, from = 9030) => { await tgPost(w, { business_message: tgMsg(`bc${id}`, 9030, n, "មាន wifi ទេ", from) }); await w.drain(); };
+    await say(1); await say(2); expect(w.sends().map((s) => s.body.text.startsWith("🤖"))).toEqual([true, false]);
+    await say(3, Number(id)); const [c] = await conversations(w, t); await w.api(t.user, "POST", `/w/${t.ws}/conversations/${c.id}/resume`); await say(4); expect(w.sends()).toHaveLength(3); expect(w.sends()[2]!.body.text).toMatch(/^🤖/);
+  });
+  it("answers the newest message when webhooks arrive out of order, and never answers bots", async () => {
+    const id = next(), t = await tenant(w, `ord${id}`, { tg: id, mode: "auto" }), late = { ...tgMsg(`bc${id}`, 9031, 1, "មានចំណតឡានទេ?"), date: Math.floor(Date.now() / 1000) - 60 };
+    await tgPost(w, { business_message: tgMsg(`bc${id}`, 9031, 2, "មាន wifi ទេ") }); await tgPost(w, { business_message: late }); await w.drain(); expect(w.sends()).toHaveLength(1); expect(w.sends()[0]!.body.text).toContain("WiFi");
+    const [c] = await conversations(w, t); expect((await detail(w, t, c.id)).messages[0].body).toBe("មានចំណតឡានទេ?");
+    await tgPost(w, { business_message: { ...tgMsg(`bc${id}`, 9032, 5, "មាន wifi ទេ"), from: { id: 9032, first_name: "Bot", is_bot: true } } }); await w.drain(); expect(w.sends()).toHaveLength(1);
+  });
+});
 describe("booking and payment safety", () => {
   it("creates one pending request after agreement, never confirmed, payment goes to staff", async () => {
     const id = next(), t = await tenant(w, `book${id}`, { tg: id, mode: "auto" }), say = async (m: number, s: string) => { await tgPost(w, { business_message: tgMsg(`bc${id}`, 9004, m, s) }); await w.drain(); };
@@ -148,7 +161,7 @@ describe("telegram business connection", () => {
 describe("facebook connection", () => {
   it("binds state to browser and admin, is single-use, encrypts the token, blocks a second claim", async () => {
     const t = await tenant(w, "fbbind"), o = await tenant(w, "fbthief");
-    w.respond((c) => { if (c.url.includes("oauth/access_token")) return Response.json({ access_token: "USER_TOKEN" }); if (c.url.includes("/me/accounts")) return Response.json({ data: [{ id: "PG1", name: "Icon", access_token: "PAGE_SECRET", tasks: ["MESSAGING"] }, { id: "PG2", name: "NoMsg", access_token: "x", tasks: ["ANALYZE"] }] }); if (c.url.includes("/me?")) return Response.json({ id: "fb-1" }); return undefined; });
+    w.respond((c) => { if (c.url.includes("oauth/access_token")) return Response.json({ access_token: "USER_TOKEN" }); if (c.url.includes("/me/accounts")) return Response.json({ data: [{ id: "PG1", name: "Icon", access_token: "PAGE_SECRET", tasks: ["MESSAGING", "MODERATE"] }, { id: "PG2", name: "NoMsg", access_token: "x", tasks: ["ANALYZE"] }] }); if (c.url.includes("/me?")) return Response.json({ id: "fb-1" }); return undefined; });
     const flow = async (x: typeof t) => { const r = await w.raw(`/api/w/${x.ws}/connections/meta/start`, { method: "POST", headers: { authorization: `Bearer ${x.user.token}` } }); const cookie = r.headers.get("set-cookie")!.split(";")[0]!, state = new URL(((await r.json()) as any).url).searchParams.get("state"); return { cookie, state }; };
     const cb = async (state: string | null, cookie: string) => (await w.raw(`/api/oauth/meta/callback?state=${state}&code=c`, { headers: { cookie } })).headers.get("location")!;
     const f = await flow(t); expect(await cb(f.state, "tob_oauth=other")).toContain("invalid_state"); const loc = await cb(f.state, f.cookie); expect(await cb(f.state, f.cookie)).toContain("invalid_state");

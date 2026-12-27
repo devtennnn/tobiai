@@ -57,7 +57,9 @@ export async function applyEvent(tx: Tx, conn: ConnRow, ev: ChannelEvent): Promi
       await tx`update conversations set last_message_at = now(), last_message_preview = ${preview(ev.text, ev.attachments.length)}, unread_count = unread_count + 1, status = 'open',
         last_inbound_at = greatest(coalesce(last_inbound_at, '-infinity'), least(${ev.at}::timestamptz, now())) where id = ${c.id}`;
       await tx`update channel_connections set last_inbound_at = now() where id = ${conn.id}`;
-      if (c.handler === "ai") await scheduleAi(tx, c, m.id, revision);
+      // Retried webhooks can arrive out of order: always answer the newest message by provider time.
+      const [newest] = await tx<{ id: string }[]>`select id from messages where conversation_id = ${c.id} and direction = 'in' and deleted_at is null order by provider_ts desc, seq desc limit 1`;
+      if (c.handler === "ai" && !ev.automated) await scheduleAi(tx, c, newest!.id, revision); // never answer other bots: that could loop
       return;
     }
     case "outbound_echo": {

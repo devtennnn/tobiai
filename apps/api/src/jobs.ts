@@ -75,8 +75,11 @@ async function aiReply(ctx: Ctx, job: Job): Promise<void> {
       if (staff) await tx`update conversations set needs_staff = true, staff_reason = ${r.reason ?? null} where id = ${cid}`;
       if (r.paymentReview) await tx`update orders set payment_status = 'review', updated_at = now() where conversation_id = ${cid} and status = 'requested' and payment_status = 'unverified'`;
       if (auto) {
+        // Meta policy asks for disclosure when an automated conversation starts or follows a human one.
+        const [prev] = await tx<{ sender: string }[]>`select sender from messages where conversation_id = ${cid} and direction = 'out' and status = 'accepted' order by seq desc limit 1`;
+        const intro = prev?.sender === "ai" ? "" : /[\u1780-\u17ff]/.test(r.reply) ? `🤖 ${k.agent.agent_name} · ជំនួយការស្វ័យប្រវត្តិ\n` : `🤖 ${k.agent.agent_name} · automated assistant\n`;
         await tx`update conversations set pending_request = ${r.pending ? tx.json(r.pending as never) : null} ${r.action === "handoff" ? tx`, handler = 'human'` : tx``} where id = ${cid}`;
-        await tx`insert into messages(id, workspace_id, conversation_id, direction, sender, body, status, client_key, ai_revision, is_handoff, is_test) values (${id}, ${ws}, ${cid}, 'out', 'ai', ${r.reply}, 'queued', ${clientKey}, ${revision}, ${r.action === "handoff"}, ${c.is_test})`;
+        await tx`insert into messages(id, workspace_id, conversation_id, direction, sender, body, status, client_key, ai_revision, is_handoff, is_test) values (${id}, ${ws}, ${cid}, 'out', 'ai', ${intro + r.reply}, 'queued', ${clientKey}, ${revision}, ${r.action === "handoff"}, ${c.is_test})`;
       } else {
         if (r.createRequest) await tx`update conversations set pending_request = null where id = ${cid}`;
         await tx`update ai_suggestions set status = 'stale' where conversation_id = ${cid} and status = 'ready'`;

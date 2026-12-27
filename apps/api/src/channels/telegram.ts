@@ -27,7 +27,7 @@ export function parseBusinessUpdate(u: TgUpdate): { connectionId: string; event:
     const base = { externalChatId: String(m.chat.id), messageId: String(m.message_id), at: new Date((m.edit_date ?? m.date) * 1000).toISOString(), text: (m.text ?? m.caption ?? "").slice(0, 8000) };
     if (u.edited_business_message) return { connectionId: m.business_connection_id, event: { ...base, type: "edit" } };
     // In a private business chat the customer is the chat; every other sender is the business side.
-    if (m.from?.id === m.chat.id && !m.sender_business_bot) return { connectionId: m.business_connection_id, event: { ...base, type: "message", senderId: String(m.from.id), ...(name(m.from) ? { senderName: name(m.from) } : {}), ...(m.from.username ? { username: m.from.username } : {}), attachments: attachments(m) } };
+    if (m.from?.id === m.chat.id && !m.sender_business_bot) return { connectionId: m.business_connection_id, event: { ...base, type: "message", senderId: String(m.from.id), ...(name(m.from) ? { senderName: name(m.from) } : {}), ...(m.from.username ? { username: m.from.username } : {}), attachments: attachments(m), ...(m.from.is_bot ? { automated: true } : {}) } };
     return { connectionId: m.business_connection_id, event: { ...base, type: "outbound_echo", attachments: attachments(m), ownApp: !!m.sender_business_bot } };
   }
   const d = u.deleted_business_messages;

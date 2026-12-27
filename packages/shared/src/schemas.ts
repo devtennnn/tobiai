@@ -14,7 +14,7 @@ export type Attachment = z.infer<typeof Attachment>;
 const base = { externalChatId: z.string().min(1).max(100), at: z.string() };
 /** The one normalized event format both channels are converted into. */
 export const ChannelEvent = z.discriminatedUnion("type", [
-  z.object({ ...base, type: z.literal("message"), messageId: z.string().min(1).max(300), senderId: z.string().max(100), senderName: z.string().max(200).optional(), username: z.string().max(100).optional(), text: z.string().max(8000), attachments: z.array(Attachment).max(20) }),
+  z.object({ ...base, type: z.literal("message"), messageId: z.string().min(1).max(300), senderId: z.string().max(100), senderName: z.string().max(200).optional(), username: z.string().max(100).optional(), automated: z.boolean().optional(), text: z.string().max(8000), attachments: z.array(Attachment).max(20) }),
   // Sent from the business side: by us (echo) or by a person in the native app.
   z.object({ ...base, type: z.literal("outbound_echo"), messageId: z.string().min(1).max(300), text: z.string().max(8000), attachments: z.array(Attachment).max(20), ownApp: z.boolean() }),
   z.object({ ...base, type: z.literal("edit"), messageId: z.string().min(1).max(300), text: z.string().max(8000) }),

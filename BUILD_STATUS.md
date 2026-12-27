@@ -1,0 +1,40 @@
+# Build status (2026-12-27)
+
+Branch `devtennnn/kind-hamilton-b56l7z`. Nothing has been deployed. No provider, customer or KHGRAM resource was touched.
+
+| Feature | State |
+| --- | --- |
+| Schema, RLS, two-tenant isolation | Implemented and locally tested |
+| Sign-up, email check, reset, roles, invitations | Implemented and locally tested against an Auth stand-in; not yet on real Supabase. No Google/Facebook sign-in |
+| Realtime inbox | Implemented; polling tested. Supabase Realtime path awaiting a real project |
+| Landing, demo, 12 workspace pages, onboarding, Khmer/English | Implemented and locally tested in Chromium. **Original UI not matched yet**: the zip was not supplied, the robot is a placeholder, old hash-link names are best guesses |
+| Safari on iPhone and Mac | Not tested |
+| Knowledge, agent settings, Playground, guards | Implemented and locally tested with the rule engine |
+| Gemini replies and summaries | Implemented, tested with stubs; awaiting key |
+| Messenger | Implemented and tested with signed fixtures; awaiting Meta app, then App Review for outside merchants |
+| Telegram Business | Implemented and tested with fixtures; awaiting a dedicated bot |
+| Products, photos, orders, bookings, analytics | Implemented and locally tested |
+| Quotas, trial, KHQR invoices | Implemented and locally tested; purchase disabled until merchant details exist |
+| Terms and privacy | Draft text; needs business details and legal review |
+| Voice, images, comment replies, attachment viewing | Not built; attachments go to staff and are listed by type |
+| Invitation emails | Not built; the admin copies a link |
+
+Evidence: 69 unit/database/integration tests, 441 browser checks, type check, build, secret scan, dependency audit. Worker started in `workerd` with PostgreSQL. Details: [docs/testing.md](docs/testing.md).
+
+## Blockers (owner)
+
+1. GitHub App has no access to `devtennnn/tobiai`: pushes return 403.
+2. `TOB-AI-UI.zip` missing.
+3. No Supabase, Cloudflare, Gemini, Meta or Telegram resources for TOB AI. Steps: [docs/setup-km.md](docs/setup-km.md).
+4. Unverified provider rules are marked in [docs/providers.md](docs/providers.md).
+
+## Next commands
+
+```bash
+npm ci && npm run db:local && npm test && npm run test:e2e
+```
+
+1. Zip arrives: unpack to `ui-reference/`, capture baselines, replace `apps/web/public/robot.svg`, adjust `apps/web/src/styles.css` and `ALIAS` in `App.tsx`.
+2. Resources exist: fill `apps/api/wrangler.jsonc` and `tob-resources.json`, then `npm run preflight -- staging` and [docs/operations.md](docs/operations.md).
+3. Gemini key exists: `npx tsx scripts/check-gemini.ts`.
+4. Testers named: `OUTBOUND_MODE=allowlist`, then the live table in `docs/testing.md`.

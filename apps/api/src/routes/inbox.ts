@@ -31,7 +31,7 @@ inbox.get("/w/:ws/conversations/:id", member(), async (c) => {
   const id = uuidParam(c), before = Number(c.req.query("before") ?? 0);
   const r = await asUser(c.var.ctx.sql, c.var.userId, async (tx) => {
     const [conv] = await tx<(ConvRow & { ai_summary: string | null })[]>`select * from conversations where id = ${id} and workspace_id = ${c.var.ws}`; if (!conv) return null;
-    const messages = await tx`select id, seq, direction, sender, sent_by, case when deleted_at is null then body else '' end body, attachments, status, error_code, delivered_at, read_at, edited_at, deleted_at, created_at from messages where conversation_id = ${id} and status <> 'cancelled' ${before > 0 ? tx`and seq < ${before}` : tx``} order by seq desc limit 51`;
+    const messages = await tx`select id, seq, direction, sender, sent_by, case when deleted_at is null then body else '' end body, attachments, status, error_code, delivered_at, read_at, edited_at, deleted_at, coalesce(provider_ts, created_at) created_at from messages where conversation_id = ${id} and status <> 'cancelled' ${before > 0 ? tx`and seq < ${before}` : tx``} order by seq desc limit 51`;
     const [contact] = await tx`select id, name, phone, email, preferences, tags from contacts where id = ${conv.contact_id}`;
     const identities = await tx`select provider, display_name, username from contact_identities where contact_id = ${conv.contact_id}`;
     const notes = await tx`select id, author_id, body, created_at from conversation_notes where conversation_id = ${id} order by created_at desc limit 50`;
@@ -44,7 +44,7 @@ inbox.get("/w/:ws/conversations/:id", member(), async (c) => {
   const x = found(r), v = x.conv;
   return c.json({
     conversation: { id: v.id, provider: v.provider, handler: v.handler, needs_staff: v.needs_staff, staff_reason: (v as unknown as { staff_reason: string | null }).staff_reason, assigned_to: (v as unknown as { assigned_to: string | null }).assigned_to, ai_summary: v.ai_summary, last_inbound_at: v.last_inbound_at, connection_name: x.conn.display_name, blocked: blockReason(c.env, x.conn, v, x.demo), window_ends_at: v.last_inbound_at ? new Date(new Date(v.last_inbound_at).getTime() + 864e5) : null },
-    messages: x.messages.slice(0, 50).reverse(), older: x.messages.length > 50 ? x.messages[49]!.seq : null, contact: x.contact, identities: x.identities, notes: x.notes, suggestion: x.suggestion, orders: x.orders,
+    messages: x.messages.slice(0, 50).reverse().sort((a, b) => a.created_at.getTime() - b.created_at.getTime() || a.seq - b.seq), older: x.messages.length > 50 ? x.messages[49]!.seq : null, contact: x.contact, identities: x.identities, notes: x.notes, suggestion: x.suggestion, orders: x.orders,
   });
 });
 inbox.post("/w/:ws/conversations/:id/read", member(), async (c) => { await c.var.ctx.sql`update conversations set unread_count = 0 where id = ${uuidParam(c)} and workspace_id = ${c.var.ws} and unread_count > 0`; return c.json({ ok: true }); });

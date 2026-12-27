@@ -7,10 +7,10 @@ const schema = {
   type: "object", required: ["intent", "reply", "used_fact_ids", "needs_staff"],
   properties: {
     intent: { type: "string", enum: ["greeting", "question", "price", "order", "booking", "payment", "complaint", "negotiation", "confirmation_request", "human", "other"] },
-    reply: { type: "string" }, used_fact_ids: { type: "array", items: { type: "string" } }, needs_staff: { type: "boolean" }, staff_reason: { type: "string", nullable: true },
-    request: { type: "object", nullable: true, required: ["kind"], properties: {
-      kind: { type: "string", enum: ["order", "booking"] }, product_id: { type: "string", nullable: true }, quantity: { type: "integer", nullable: true },
-      check_in: { type: "string", nullable: true }, check_out: { type: "string", nullable: true }, party_size: { type: "integer", nullable: true }, preferences: { type: "string", nullable: true } } },
+    reply: { type: "string" }, used_fact_ids: { type: "array", items: { type: "string" } }, needs_staff: { type: "boolean" }, staff_reason: { type: ["string", "null"] },
+    request: { type: ["object", "null"], required: ["kind"], properties: {
+      kind: { type: "string", enum: ["order", "booking"] }, product_id: { type: ["string", "null"] }, quantity: { type: ["integer", "null"] },
+      check_in: { type: ["string", "null"] }, check_out: { type: ["string", "null"] }, party_size: { type: ["integer", "null"] }, preferences: { type: ["string", "null"] } } },
   },
 };
 interface GeminiResponse { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } }
@@ -19,7 +19,7 @@ export async function geminiCall(env: Env, f: typeof fetch, system: string, cont
   const model = env.GEMINI_MODEL || DEFAULT_MODEL, started = Date.now();
   const res = await f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 700, ...(structured ? { responseMimeType: "application/json", responseSchema: schema } : {}) } }),
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 1500, ...(structured ? { responseMimeType: "application/json", responseJsonSchema: schema } : {}) } }),
   });
   if (!res.ok) throw new Error(`gemini_http_${res.status}`);
   const data = (await res.json()) as GeminiResponse;

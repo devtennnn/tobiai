@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 import { hex, hmac, safeEqual, sha256, unb64 } from "../crypto.ts";
 import type { SendResult } from "./types.ts";
 
-export const META_SCOPES = ["pages_messaging", "pages_show_list", "pages_manage_metadata"];
+export const META_SCOPES = ["pages_messaging", "pages_show_list", "pages_manage_metadata", "business_management"]; // business_management is a documented dependency
 export const META_FIELDS = ["messages", "messaging_postbacks", "message_echoes", "message_deliveries", "message_reads", "message_edits"];
 export const metaConfigured = (e: Env) => !!(e.META_APP_ID && e.META_APP_SECRET && e.META_VERIFY_TOKEN && e.META_GRAPH_VERSION);
 const graph = (e: Env, path: string) => `https://graph.facebook.com/${e.META_GRAPH_VERSION}/${path}`;
@@ -79,7 +79,7 @@ export async function exchangeCode(e: Env, f: typeof fetch, code: string): Promi
   const token = b.data.access_token ?? a.data.access_token;
   const me = await call<{ id?: string }>(e, f, "GET", "me?fields=id", token); if (!me.data.id) throw new Error("oauth_identity_failed");
   const pages = await call<{ data?: EligiblePage[] }>(e, f, "GET", "me/accounts?fields=id,name,access_token,tasks&limit=100", token);
-  return { userId: me.data.id, pages: (pages.data.data ?? []).filter((p) => p.access_token && (!p.tasks || p.tasks.includes("MESSAGING"))) };
+  return { userId: me.data.id, pages: (pages.data.data ?? []).filter((p) => p.access_token && (!p.tasks || ["MESSAGING", "MODERATE"].every((t) => p.tasks!.includes(t)))) };
 }
 export async function subscribePage(e: Env, f: typeof fetch, pageId: string, token: string): Promise<boolean> {
   const r = await call<{ success?: boolean }>(e, f, "POST", `${pageId}/subscribed_apps`, token, { subscribed_fields: META_FIELDS }); return !!r.data.success;

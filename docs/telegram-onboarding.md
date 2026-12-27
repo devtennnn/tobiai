@@ -3,7 +3,7 @@
 ## ម្ចាស់ប្រព័ន្ធ (ម្តងប៉ុណ្ណោះ)
 
 1. បង្កើត bot **ថ្មី** ក្នុង @BotFather សម្រាប់ TOB AI ប៉ុណ្ណោះ។ កុំប្រើ bot ដែលមាន webhook រួច។
-2. ក្នុងការកំណត់ bot បើក **Business Mode** (ឈ្មោះម៉ឺនុយអាចប្តូរ)។
+2. ក្នុងការកំណត់ bot បើក **Secretary Mode**។
 3. ដាក់លេខ bot (លេខមុន `:` ក្នុង token) ក្នុង `tob-resources.json`។ ដាក់ token ដោយ `wrangler secret put` ប៉ុណ្ណោះ កុំផ្ញើក្នុង chat។
 4. ពិនិត្យ រួចចុះឈ្មោះ webhook៖
 

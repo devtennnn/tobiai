@@ -3,7 +3,7 @@
 ## Create (owner)
 
 1. At developers.facebook.com create a **new Business app** for TOB AI only. Add Messenger and Facebook Login for Business.
-2. Login configuration: Page asset access with `pages_messaging`, `pages_show_list`, `pages_manage_metadata`. Copy the configuration id to `META_CONFIG_ID`. If Meta requires `business_management` or `pages_read_engagement` as a dependency, add it there and explain it in the review.
+2. Login configuration: Page asset access with `pages_messaging`, `pages_show_list`, `pages_manage_metadata` and `business_management` (Meta lists it as a dependency of the first two; say so in the review). Meta's overview also lists `pages_read_engagement`; TOB AI makes no call that needs it, so add it only if Meta's form requires it. Copy the configuration id to `META_CONFIG_ID`. The person connecting needs the MESSAGING and MODERATE tasks on the Page.
 3. Valid OAuth redirect: `<origin>/api/oauth/meta/callback`
 4. Webhook callback: `<origin>/webhooks/meta`, object **Page**, fields `messages, messaging_postbacks, message_echoes, message_deliveries, message_reads, message_edits`
 5. Deauthorize: `<origin>/webhooks/meta/deauthorize` · Data deletion: `<origin>/webhooks/meta/data-deletion` · Privacy: `<origin>/privacy` · Terms: `<origin>/terms`
