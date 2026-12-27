@@ -4,7 +4,7 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
   // Lets Cloudflare Workers Builds use its default "npx wrangler deploy" with apps/beta as the root directory.
-  "build": { "command": "npm run -s build:d1", "cwd": "../.." },
+  "build": { "command": "([ -x node_modules/.bin/vite ] || npm ci --no-audit --no-fund) && npm run -s build:d1", "cwd": "../.." },
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true },
