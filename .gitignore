@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+.wrangler/
+.local/
+*.log
+.DS_Store
+ui-reference-private/

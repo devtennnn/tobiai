@@ -1,0 +1,29 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tob-ai-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true, "traces": { "enabled": true, "head_sampling_rate": 0.1 } },
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/webhooks/*", "/media/*", "/health"] },
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "APP_ENV": "local", "APP_ORIGIN": "http://localhost:8787", "OUTBOUND_MODE": "off" },
+  // Each environment has its own resources. Replace every REPLACE_ value, then list the same names in tob-resources.json.
+  // `npm run preflight -- staging` must pass before any deploy.
+  "env": {
+    "staging": {
+      "name": "tob-ai-staging",
+      "vars": { "APP_ENV": "staging", "APP_ORIGIN": "https://REPLACE_STAGING_HOST", "SUPABASE_URL": "https://REPLACE_STAGING_REF.supabase.co", "META_GRAPH_VERSION": "v27.0", "GEMINI_MODEL": "gemini-3.1-flash-lite", "OUTBOUND_MODE": "off" },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_STAGING_HYPERDRIVE_ID" }],
+      "queues": { "producers": [{ "binding": "JOBS", "queue": "tob-ai-staging-jobs" }], "consumers": [{ "queue": "tob-ai-staging-jobs", "max_batch_size": 10, "max_batch_timeout": 1, "max_retries": 3, "dead_letter_queue": "tob-ai-staging-dlq" }] },
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "tob-ai-staging-media" }]
+    },
+    "production": {
+      "name": "tob-ai-production",
+      "vars": { "APP_ENV": "production", "APP_ORIGIN": "https://REPLACE_PRODUCTION_HOST", "SUPABASE_URL": "https://REPLACE_PRODUCTION_REF.supabase.co", "META_GRAPH_VERSION": "v27.0", "GEMINI_MODEL": "gemini-3.1-flash-lite", "OUTBOUND_MODE": "off" },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_PRODUCTION_HYPERDRIVE_ID" }],
+      "queues": { "producers": [{ "binding": "JOBS", "queue": "tob-ai-production-jobs" }], "consumers": [{ "queue": "tob-ai-production-jobs", "max_batch_size": 10, "max_batch_timeout": 1, "max_retries": 3, "dead_letter_queue": "tob-ai-production-dlq" }] },
+      "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "tob-ai-production-media" }]
+    }
+  }
+}

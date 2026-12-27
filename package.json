@@ -1,0 +1,42 @@
+{
+  "name": "tob-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TOB AI: Khmer-first AI assistant and shared inbox for Facebook Page Messenger and Telegram Business",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "db:local": "bash scripts/local-db.sh",
+    "db:seed": "tsx scripts/seed-demo.ts",
+    "dev": "tsx scripts/dev.ts",
+    "dev:worker": "npm -w apps/api run dev",
+    "typecheck": "tsc -p packages/shared --noEmit && tsc -p apps/api --noEmit && tsc -p apps/web --noEmit && tsc -p tests --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:db": "vitest run tests/db",
+    "test:integration": "vitest run tests/integration",
+    "test:e2e": "tsx tests/e2e/run.ts",
+    "build": "npm -w apps/web run build && npm -w apps/api run build",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "preflight": "tsx scripts/preflight.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "playwright": "1.63.0",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  }
+}
