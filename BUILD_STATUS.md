@@ -23,10 +23,9 @@ Evidence: 69 unit/database/integration tests, 441 browser checks, type check, bu
 
 ## Blockers (owner)
 
-1. GitHub App has no access to `devtennnn/tobiai`: pushes return 403.
-2. `TOB-AI-UI.zip` missing.
-3. No Supabase, Cloudflare, Gemini, Meta or Telegram resources for TOB AI. Steps: [docs/setup-km.md](docs/setup-km.md).
-4. Unverified provider rules are marked in [docs/providers.md](docs/providers.md).
+1. `TOB-AI-UI.zip` missing.
+2. No Supabase, Cloudflare, Gemini, Meta or Telegram resources for TOB AI. Steps: [docs/setup-km.md](docs/setup-km.md).
+3. Unverified provider rules are marked in [docs/providers.md](docs/providers.md).
 
 ## Next commands
 

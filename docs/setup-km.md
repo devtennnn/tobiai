@@ -4,14 +4,13 @@
 
 | លំដាប់ | ធ្វើអ្វី | ធ្វើនៅណា | ដោះស្រាយអ្វី |
 | --- | --- | --- | --- |
-| 1 | បើកសិទ្ធិ GitHub App លើ repo `tobiai` | https://github.com/apps/claude/installations/select_target | Push code |
-| 2 | ផ្ញើ `TOB-AI-UI.zip` | ក្នុង chat | ផ្ទៀងរូបរាងដើម និង robot ដើម |
-| 3 | បង្កើត Supabase project ថ្មី (staging) | supabase.com | Login និងទិន្នន័យ |
-| 4 | បង្កើត Hyperdrive, Queues, R2 និងឈ្មោះ domain | Cloudflare | ដាក់ឱ្យដំណើរការ |
-| 5 | បង្កើត Gemini API key និងកំណត់កម្រិតចំណាយ | Google AI Studio | ចម្លើយ AI ពិត |
-| 6 | បង្កើត bot ថ្មី | @BotFather · [មគ្គុទ្ទេសក៍](telegram-onboarding.md) | Telegram |
-| 7 | បង្កើត Meta app ថ្មី ហើយចាប់ផ្តើម Business Verification ឱ្យឆាប់ | developers.facebook.com · [បញ្ជី](meta-review.md) | Messenger |
-| 8 | បំពេញឈ្មោះផ្លូវច្បាប់ អ៊ីមែលជំនួយ និង KHQR | `/platform` ក្នុង TOB AI | ទំព័រច្បាប់ និងការទូទាត់ |
+| 1 | ផ្ញើ `TOB-AI-UI.zip` | ក្នុង chat | ផ្ទៀងរូបរាងដើម និង robot ដើម |
+| 2 | បង្កើត Supabase project ថ្មី (staging) | supabase.com | Login និងទិន្នន័យ |
+| 3 | បង្កើត Hyperdrive, Queues, R2 និងឈ្មោះ domain | Cloudflare | ដាក់ឱ្យដំណើរការ |
+| 4 | បង្កើត Gemini API key និងកំណត់កម្រិតចំណាយ | Google AI Studio | ចម្លើយ AI ពិត |
+| 5 | បង្កើត bot ថ្មី | @BotFather · [មគ្គុទ្ទេសក៍](telegram-onboarding.md) | Telegram |
+| 6 | បង្កើត Meta app ថ្មី ហើយចាប់ផ្តើម Business Verification ឱ្យឆាប់ | developers.facebook.com · [បញ្ជី](meta-review.md) | Messenger |
+| 7 | បំពេញឈ្មោះផ្លូវច្បាប់ អ៊ីមែលជំនួយ និង KHQR | `/platform` ក្នុង TOB AI | ទំព័រច្បាប់ និងការទូទាត់ |
 
 ជំហានបច្ចេកទេស និងពាក្យបញ្ជា៖ [operations.md](operations.md)។ ឈ្មោះ secret ទាំងអស់៖ [configuration.md](configuration.md)។
 
