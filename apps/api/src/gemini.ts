@@ -6,7 +6,7 @@ export const DEFAULT_MODEL = "gemini-3.1-flash-lite"; // see docs/providers.md
 const schema = {
   type: "object", required: ["intent", "reply", "used_fact_ids", "needs_staff"],
   properties: {
-    intent: { type: "string", enum: ["greeting", "question", "price", "order", "booking", "payment", "complaint", "negotiation", "confirmation_request", "human", "other"] },
+    intent: { type: "string", enum: ["greeting", "question", "clarify", "price", "order", "booking", "payment", "complaint", "negotiation", "confirmation_request", "human", "other"] },
     reply: { type: "string" }, used_fact_ids: { type: "array", items: { type: "string" } }, needs_staff: { type: "boolean" }, staff_reason: { type: ["string", "null"] },
     request: { type: ["object", "null"], required: ["kind"], properties: {
       kind: { type: "string", enum: ["order", "booking"] }, product_id: { type: ["string", "null"] }, quantity: { type: ["integer", "null"] },

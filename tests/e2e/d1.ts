@@ -39,7 +39,16 @@ async function ui() {
     ok(await p.getByText("មានចំណតឡានទេ?").count() === 0, "empty workspace has no example questions");
     await p.goto(`${B}/app/knowledge`); await p.getByRole("button", { name: "បន្ថែមសំណួរ" }).click(); await p.locator("dialog [name=question]").fill("មានចំណតឡានទេ?"); await p.locator("dialog [name=answer]").fill("មានបង។"); await p.locator("dialog [name=keywords]").fill("ចំណតឡាន"); await p.locator("dialog .btn").first().click(); await p.locator("dialog").waitFor({ state: "detached" }); await p.reload(); await p.getByText("មានបង។").waitFor();
     await p.goto(`${B}/app/inbox`); await p.getByRole("button", { name: "អតិថិជនសាក" }).click(); await p.locator("dialog [name=body]").fill("មានចំណតឡានទេ?"); await p.locator("dialog .btn").click(); await p.locator(".suggest textarea").waitFor(); ok((await p.locator(".suggest textarea").inputValue()) === "មានបង។", "draft uses the saved FAQ"); await p.reload(); await p.locator(".suggest textarea").waitFor(); await p.screenshot({ path: join(OUT, "d1-inbox.png") });
-    for (const r of ["", "inbox", "customers", "products", "orders", "agent", "knowledge", "playground", "analytics", "connections", "billing", "settings"]) { await p.goto(`${B}/app/${r}`); await p.locator(".page, .inbox").waitFor(); await p.waitForLoadState("networkidle"); ok(!(await p.locator("[role=alert], .skeleton").count()), `/app/${r} loads`); ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `/app/${r} fits`); }
+    await p.goto(`${B}/app/knowledge`);
+    await p.getByRole("button", { name: "បន្ថែមសំណួរ" }).click();
+    await p.locator("dialog [name=question]").fill("មានចំណតឡានទេ?");
+    await p.locator("dialog [name=answer]").fill("អត់មានទេ។");
+    await p.locator("dialog .btn").first().click();
+    await p.locator("dialog").waitFor({state:"detached"});
+    const conflicts = p.getByText(/សំណួរនេះមានចម្លើយអនុម័តខុសគ្នា/);
+    await conflicts.first().waitFor();
+    ok(await conflicts.count() === 2, "both conflicting approvals are marked");
+    for (const r of ["", "inbox", "customers", "products", "orders", "agent", "knowledge", "playground", "analytics", "connections", "billing", "settings"]) { await p.goto(`${B}/app/${r}`); await p.locator(".page, .inbox").waitFor(); await p.waitForLoadState("networkidle"); await p.locator(".skeleton").first().waitFor({state:"hidden"}); ok(!(await p.locator("[role=alert], .skeleton").count()), `/app/${r} loads`); ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `/app/${r} fits`); }
   } catch (e) { await p.screenshot({ path: join(OUT, "d1-fail.png") }); ok(false, `ui: ${(e as Error).message.slice(0, 300)}`); } await b.close();
 }
 if (up) { await ui(); await api().catch((e) => ok(false, `api: ${e.message}`)); }

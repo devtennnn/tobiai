@@ -67,7 +67,7 @@ export const InviteInput = z.object({ email: z.email().max(200).transform((v) =>
 
 /** What the model must return. Anything else is rejected. */
 export const ModelOutput = z.object({
-  intent: z.enum(["greeting", "question", "price", "order", "booking", "payment", "complaint", "negotiation", "confirmation_request", "human", "other"]),
+  intent: z.enum(["greeting", "question", "clarify", "price", "order", "booking", "payment", "complaint", "negotiation", "confirmation_request", "human", "other"]),
   reply: z.string().max(2000), used_fact_ids: z.array(z.string().max(80)).max(20), needs_staff: z.boolean(), staff_reason: z.string().max(300).nullish(),
   // Models often send "" or 0 for "not stated".
   request: z.preprocess((v) => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "" && x !== 0 && x !== null)) : v), z.object({

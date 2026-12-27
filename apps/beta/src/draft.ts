@@ -52,7 +52,7 @@ export function deferredAI(e: Env, ws: string): AiProvider {
     });
   }};
 }
-const PAUSE_MS = 900; // customers often send several short messages in a row
+const PAUSE_MS = 450; // customers often send several short messages in a row
 /** `message` is the provider id of the customer message that triggered this. Anything newer cancels it. */
 export async function autoDraft(e: Env, ws: string, conversation: { connection_id: string; chat_id: string }, message: string): Promise<void> {
   const started = Date.now();

@@ -163,3 +163,43 @@ it("keeps stay instructions out of workspaces without rooms", async () => {
   expect(calls).toBe(0);
   expect(result.action).toBe("handoff");
 });
+
+describe("contextual drafting without answer scripts", () => {
+  const faq = (id:string, question:string, answer:string, keywords:string[]=[]) => ({id,question,answer,keywords});
+  const scoped = (message:string,faqs:EngineInput["faqs"]) => base(message,{businessName:"Workspace",agent:{...ICON_HOTEL.agent,business_facts:[],language:"auto"},catalog:[],faqs});
+  it("keeps the previous subject for a follow-up across many similarly worded policies", () => {
+    const input = scoped("What about delivery?",Array.from({length:120},(_,n)=>faq(String(n),"Delivery for tier"+n,"Details ".repeat(40),["delivery","tier"+n])));
+    input.history=[{role:"customer",text:"I chose tier119"}];
+    expect(retrieve(input)[0]?.id).toBe("faq:119");
+    input.message="Delivery for tier44";
+    expect(retrieve(input)[0]?.id).toBe("faq:44");
+  });
+  it("passes a single natural clarification but rejects an unsupported amount",async()=>{
+    const input=scoped("ចុះមួយណាដែរ?",[faq("one","Choices","A or B")]);
+    const output={...ok,intent:"clarify",reply:"បងចង់ប្រៀបធៀបផ្នែកណាដែរ?"};
+    expect(await runEngine(input,model(output))).toMatchObject({action:"reply",reply:output.reply});
+    expect((await runEngine(input,model({...output,reply:"បងយកតម្លៃ $25 ទេ?"}))).action).toBe("handoff");
+  });
+  it("does not spend a model call on directly conflicting approvals or accept one side via paraphrase",async()=>{
+    const input=scoped("How long?",[faq("a","How long?","Two days"),faq("b","HOW LONG","Four days")]);
+    let calls=0;
+    const provider:AiProvider={name:"mock",async generate(a){calls++;return model({...ok,used_fact_ids:["F1"],reply:"Two days"}).generate(a)}};
+    expect((await runEngine(input,provider)).reason).toBe("model_uncertain");
+    expect(calls).toBe(0);
+    input.message="When can I expect it?";
+    expect((await runEngine(input,provider)).action).toBe("handoff");
+    expect(calls).toBe(1);
+  });
+  it("uses the latest customer language for numeric fragments",()=>{
+    const input=scoped("2",[]);
+    input.history=[{role:"customer",text:"សួស្តី"},{role:"customer",text:"Can we switch to English?"}];
+    expect(replyInKhmer(input)).toBe(false);
+    input.history.push({role:"customer",text:"តម្លៃប៉ុន្មាន?"});
+    expect(replyInKhmer(input)).toBe(true);
+  });
+  it("finds a new topic by matching only the answer and keeps records intact",()=>{
+    const input=scoped("quartz",Array.from({length:140},(_,n)=>faq(String(n),"Material "+n,"Other ".repeat(45))));
+    input.faqs.push(faq("final","Finish","Made from quartz"));
+    expect(retrieve(input)[0]).toMatchObject({id:"faq:final",answer:"Made from quartz"});
+  });
+});

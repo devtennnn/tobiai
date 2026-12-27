@@ -17,6 +17,7 @@ const LATIN: [RegExp, string][] = [
 ];
 export function expandKhmerLatin(s: string): string {
   let out = normalize(s);
+  if (!/[a-z]/.test(out)) return out;
   for (const [re, km] of LATIN) out = out.replace(re, km);
   return out;
 }
@@ -27,7 +28,7 @@ export function isKhmerLatin(s: string): boolean {
   if (/\b(bong|oun|knhom|khnhom|khnom|nhom|sou?rsdey|sousdey|susdey|suosdey|jong|chong|niyeay|som|som ?tos|arkoun|orkun|akun|jea ?muoy|jmuy|bat|baat|jas|chas|nak|ey|avey|yang ?na|pel ?na|eang|laor|tver|jg|ng)\b/.test(n)) return true;
   return isKhmer(expandKhmerLatin(n.replace(/\b(parking|car park)\b/g, "")));
 }
-function grams(s: string): Set<string> {
+export function grams(s: string): Set<string> {
   const out = new Set<string>();
   for (const part of s.split(/[^\p{L}\p{M}\p{N}]+/u)) {
     if (!part) continue;
