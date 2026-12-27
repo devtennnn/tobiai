@@ -37,7 +37,7 @@ export function applyEvent(s: SandboxState, conn: { id: string; provider: "teleg
     if (s.convs.reduce((n, v) => n + v.messages.length, 0) >= 2000) return false;
     c.messages.push({ id: crypto.randomUUID(), seq: ++s.meta.seq, tg_id: ev.messageId, direction: inbound ? "in" : "out", sender: inbound ? "customer" : ev.ownApp ? "system" : "external_staff", body: ev.text, attachments: ev.attachments.map((a) => ({ type: a.type, ...(a.name ? { name: a.name } : {}) })), status: inbound ? "received" : "accepted", error_code: null, created_at: ev.at });
     c.messages.sort((a: any, b: any) => a.created_at.localeCompare(b.created_at) || a.seq - b.seq); c.last_message_at = now(); refresh(); c.suggestion = null;
-    if (inbound) { if (!c.last_inbound_at || ev.at > c.last_inbound_at) c.last_inbound_at = ev.at; c.unread_count++; c.needs_staff = true; c.staff_reason = "manual"; } else { c.needs_staff = false; c.unread_count = 0; }
+    if (inbound) { if (!c.last_inbound_at || ev.at > c.last_inbound_at) c.last_inbound_at = ev.at; c.unread_count++; c.needs_staff = true; c.staff_reason = "manual"; } else { c.needs_staff = false; c.unread_count = 0; if (!ev.ownApp) c.handler = "human"; } // someone answered outside TOB AI: the AI steps aside until resumed
   } else if (ev.type === "edit") { const m = find(ev.messageId); if (m && !m.deleted_at && m.body !== ev.text) { m.body = ev.text; m.edited_at = ev.at; c.suggestion = null; refresh(); } }
   else if (ev.type === "delete") { for (const i of ev.messageIds) { const m = find(i); if (m) { m.body = ""; m.attachments = []; m.deleted_at = now(); } } c.suggestion = null; refresh(); }
   else for (const m of c.messages) { // delivery and read receipts

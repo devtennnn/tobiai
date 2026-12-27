@@ -7,6 +7,7 @@ import { hex, hmac, safeEqual } from "../../api/src/crypto.ts";
 import { metaSend, parseWebhook, verifySignature, type MetaBody } from "../../api/src/channels/meta.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { applyEvent, fail, log, mutate, now, sendOnce, type Live } from "./channel.ts";
+import { autoDraft } from "./draft.ts";
 import type { App, Env } from "./index.ts";
 
 export interface Page { page_id: string; id: string; workspace_id: string; display_name: string; status: string; last_inbound_at: string | null; last_sync_at: string | null; last_error: string | null; created_at: string }
@@ -52,11 +53,14 @@ messenger.post("/", bodyLimit({ maxSize: 1024 * 1024 }), async (c) => {
   const events = (await parseWebhook(api(c.env), body)).filter((x) => x.scopeId === c.env.META_PAGE_ID); if (!events.length) return c.text("EVENT_RECEIVED");
   const page = await db.prepare("SELECT * FROM messenger_pages WHERE page_id = ? AND status <> 'disabled'").bind(c.env.META_PAGE_ID).first<Page>();
   if (!page) { log("messenger_unbound", { count: events.length }); return c.text("EVENT_RECEIVED"); } // nothing is stored until the Page belongs to a workspace
+  const drafts = new Map<string, string>(); // newest message per chat
   for (const { event, dedupeKey } of events) {
     const at = now(), mark = () => [db.prepare("INSERT INTO messenger_events VALUES (?,?)").bind(dedupeKey, at), ...(event.type === "message" ? [db.prepare("UPDATE messenger_pages SET last_inbound_at = ?, last_error = NULL WHERE page_id = ?").bind(at, page.page_id)] : [])];
-    try { if (!(await mutate(db, page.workspace_id, (s) => applyEvent(s, { id: page.id, provider: "messenger" }, event), mark))) await db.prepare("UPDATE messenger_pages SET last_error = 'beta_limit' WHERE page_id = ?").bind(page.page_id).run(); }
+    try { if (!(await mutate(db, page.workspace_id, (s) => applyEvent(s, { id: page.id, provider: "messenger" }, event), mark))) await db.prepare("UPDATE messenger_pages SET last_error = 'beta_limit' WHERE page_id = ?").bind(page.page_id).run(); else if (event.type === "message") drafts.set(event.externalChatId, event.messageId); }
     catch (x) { if (/UNIQUE constraint failed: messenger_events/.test(String(x))) continue; log("messenger_event_failed", { code: x instanceof SandboxError ? x.code : "error" }); return c.text("retry", 500); } // Meta retries the batch; finished events are skipped
   }
+  // Meta gets its answer at once; the draft is prepared afterwards.
+  for (const [chat_id, message] of drafts) c.executionCtx.waitUntil(autoDraft(c.env, page.workspace_id, { connection_id: page.id, chat_id }, message).catch(() => log("draft_failed")));
   return c.text("EVENT_RECEIVED");
 });
 

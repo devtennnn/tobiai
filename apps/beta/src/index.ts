@@ -4,8 +4,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
 import { randomToken, sha256 } from "../../api/src/crypto.ts";
-import { providerFor } from "../../api/src/gemini.ts";
-import type { Env as ApiEnv } from "../../api/src/env.ts";
+import { aiFor, limited } from "./draft.ts";
 import { insertAll, load, save } from "./store.ts";
 import { blockedBy } from "./channel.ts";
 import { messenger, messengerRoutes, pageFor, pageLive } from "./messenger.ts";
@@ -18,10 +17,6 @@ const root = new Hono<App>(), app = root.basePath("/api");
 root.post("/webhooks/telegram", webhook); // machine to machine: authenticated by the secret header, so no origin check
 root.route("/webhooks/meta", messenger);
 
-async function limited(db: D1Database, key: string, max: number, seconds: number) {
-  const w = Math.floor(Date.now() / 1000 / seconds), r = await db.prepare("INSERT INTO rate_limits(key, window, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window = ?2 THEN count + 1 ELSE 1 END, window = ?2 RETURNING count").bind(key, w).first<{ count: number }>();
-  return r!.count > max;
-}
 const ipKey = async (c: Context<App>) => (await sha256(`ip:${new Date().toISOString().slice(0, 10)}:${c.req.header("cf-connecting-ip") ?? "local"}`)).slice(0, 24);
 async function json(c: Context<App>): Promise<unknown> {
   if (!c.req.header("content-type")?.includes("application/json")) return undefined; const t = await c.req.text(); if (t.length > 100_000) fail("too_large", 413); try { return JSON.parse(t); } catch { return fail("invalid_json", 400); }
@@ -83,9 +78,8 @@ async function workspace(c: Context<App>) {
   const facebook = await messengerRoutes(c.env, ws, m.role, method, path, body); if (facebook !== null) return c.json(facebook as object);
   const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body, new URL(c.req.url).origin); if (handled !== null) return c.json(handled as object);
   const conn = await connectionFor(db, ws), page = await pageFor(c.env, ws);
-  // Gemini is optional, capped per workspace (so one cannot use up everyone's share) and across the whole service; beyond the cap the labelled rule engine answers.
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
-  const ai = c.env.GEMINI_API_KEY && callsAi && !(await limited(db, `gemini:${ws}`, Number(c.env.GEMINI_CALLS_PER_WORKSPACE ?? 50), 86400)) && !(await limited(db, "gemini", Number(c.env.GEMINI_CALLS_PER_DAY ?? 200), 86400)) ? providerFor({ GEMINI_API_KEY: c.env.GEMINI_API_KEY, GEMINI_MODEL: c.env.GEMINI_MODEL, APP_ENV: "staging" } as ApiEnv, (i, o) => fetch(i, o)) : rulesProvider;
+  const ai = callsAi ? await aiFor(c.env, ws) : rulesProvider;
   for (let i = 0; i < 4; i++) {
     const l = await load(db, ws); if (!l) return fail("not_found", 404);
     const r = await handleSandbox(l.state, method, path, body, { ai, userId: c.var.user, members, blocked: (x) => blockedBy(x, x.provider === "messenger" ? pageLive(c.env, page) : telegramLive(conn)), connectionName: (x) => (x.provider === "messenger" ? page?.display_name : conn?.display_name) });
