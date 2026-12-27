@@ -86,3 +86,24 @@ it("isolates live Playground knowledge and starts without industry fixtures", as
   for (const [company,reply] of [[a,"Design"],[b,"Training"]] as const)
     expect((await company.w("POST","/playground",{message:question})).j).toMatchObject({reply,source:"verified_fact"});
 });
+
+it("accounts for AI reservations per business and leaves blocked or unused calls uncharged", async () => {
+  const { aiFor, quotaFor } = await import("../../apps/beta/src/draft.ts");
+  const a = await user("QuotaStudio"), b = await user("QuotaShop");
+  const config = { ...env, GEMINI_API_KEY:"mock", GEMINI_CALLS_PER_DAY:"2", GEMINI_CALLS_PER_WORKSPACE:"1" };
+  await env.DB.prepare("DELETE FROM rate_limits WHERE key = 'gemini'").run();
+  const settings = (await a.w("GET","/agent")).j;
+  expect((await a.w("PUT","/agent",{...settings,mode:"auto"})).s).toBe(422);
+  env.GEMINI_API_KEY = "mock";
+  try {
+    await a.w("POST","/playground",{message:"hello"});
+    expect((await a.w("GET","/billing")).j.quota).toMatchObject({used:0,limit:50,configured:true});
+  } finally { delete env.GEMINI_API_KEY; }
+  const results = await Promise.all([aiFor(config,a.ws),aiFor(config,a.ws)]);
+  expect(results.filter(x=>x.name!=="demo-rules")).toHaveLength(1);
+  expect(await quotaFor(config,b.ws)).toMatchObject({used:0,service_full:false});
+  await aiFor(config,b.ws);
+  expect(await quotaFor(config,a.ws)).toMatchObject({used:1,limit:1,service_full:true});
+  expect((await aiFor(config,"third")).name).toBe("demo-rules");
+  expect((await quotaFor(config,"third")).used).toBe(0);
+});

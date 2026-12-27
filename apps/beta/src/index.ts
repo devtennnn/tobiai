@@ -4,7 +4,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
 import { randomToken, sha256 } from "../../api/src/crypto.ts";
-import { aiFor, limited, summarize } from "./draft.ts";
+import { aiFor, limited, summarize, deferredAI, quotaFor } from "./draft.ts";
 import { transcribeMessage } from "./voice.ts";
 import { insertAll, load, save } from "./store.ts";
 import { blockedBy } from "./channel.ts";
@@ -92,10 +92,13 @@ async function workspace(c: Context<App>) {
     const why = await transcribeMessage(c.env, ws, v.id, m); if (why) fail(why, 502); return c.json({ ok: true });
   }
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
-  const ai = callsAi ? await aiFor(c.env, ws) : rulesProvider;
+  const ai = callsAi && c.env.GEMINI_API_KEY ? deferredAI(c.env, ws) : rulesProvider;
+  if (method === "PUT" && path.split("?")[0] === "/agent" && (body as {mode?:string})?.mode === "auto") return fail("validation", 422);
   for (let i = 0; i < 4; i++) {
     const l = await load(db, ws); if (!l) return fail("not_found", 404);
     const r = await handleSandbox(l.state, method, path, body, { ai: path === "/playground" && ai.name === rulesProvider.name ? null : ai, userId: c.var.user, members, blocked: (x) => blockedBy(x, x.provider === "messenger" ? pageLive(c.env, page) : telegramLive(conn)), connectionName: (x) => (x.provider === "messenger" ? page?.display_name : conn?.display_name) });
+    if (!write && path.split("?")[0] === "/billing") return c.json({ ...r, quota: await quotaFor(c.env, ws) });
+    if (!write && path.split("?")[0] === "/agent" && r.mode === "auto") return c.json({ ...r, mode: "copilot" });
     if (!write || (await save(db, ws, l))) return c.json(path === "" && !write ? { ...r, role: m.role, is_demo: false } : r);
   }
   return fail("conversation_changed");
