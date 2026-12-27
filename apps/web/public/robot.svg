@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="TOB robot"><!-- PLACEHOLDER until the original friend.svg is supplied -->
+<path d="M60 12v12" stroke="#6544ec" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="10" r="6" fill="#ffb84d"/>
+<rect x="8" y="52" width="12" height="26" rx="6" fill="#b9a8ff"/><rect x="100" y="52" width="12" height="26" rx="6" fill="#b9a8ff"/>
+<rect x="18" y="24" width="84" height="72" rx="28" fill="#6544ec"/><rect x="28" y="38" width="64" height="42" rx="20" fill="#fff"/>
+<circle cx="46" cy="56" r="6" fill="#191833"/><circle cx="74" cy="56" r="6" fill="#191833"/><path d="M50 67c5 6 15 6 20 0" fill="none" stroke="#191833" stroke-width="4" stroke-linecap="round"/>
+<path d="M40 96h40l-6 14H46z" fill="#8f76f5"/></svg>

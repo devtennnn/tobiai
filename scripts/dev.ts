@@ -10,8 +10,8 @@ import { providerFor } from "../apps/api/src/gemini.ts";
 import { drain, maintain } from "../apps/api/src/jobs.ts";
 import { startLocalAuth } from "./local-auth.ts";
 
-const vars: Record<string, string> = {};
-if (existsSync(".env.local")) for (const l of readFileSync(".env.local", "utf8").split("\n")) { const m = l.match(/^([A-Z_]+)=(.*)$/); if (m?.[2]) vars[m[1]!] = m[2].replace(/^(['"])(.*)\1$/, "$2"); }
+const vars: Record<string, string> = {}, file = process.env.TOB_ENV_FILE ?? ".env.local";
+if (existsSync(file)) for (const l of readFileSync(file, "utf8").split("\n")) { const m = l.match(/^([A-Z_]+)=(.*)$/); if (m?.[2]) vars[m[1]!] = m[2].replace(/^(['"])(.*)\1$/, "$2"); }
 const secret = randomBytes(32).toString("hex"); // sessions end when the dev server stops
 const env = { DATABASE_URL: `postgres://tob:tob_local_only@127.0.0.1:${process.env.PGPORT ?? 54329}/${process.env.TOB_DB ?? "tob_local"}`, APP_ORIGIN: "http://localhost:5173", CREDENTIAL_KEYS: JSON.stringify({ 1: randomBytes(32).toString("base64") }), MEDIA_SIGNING_KEY: randomBytes(32).toString("hex"), OUTBOUND_MODE: "off", ...vars, APP_ENV: "local", SUPABASE_URL: "http://localhost:54321", SUPABASE_JWT_SECRET: secret } as Env;
 if (!/@(127\.0\.0\.1|localhost)[:/]/.test(env.DATABASE_URL!)) throw new Error("dev server only runs against a local database");
