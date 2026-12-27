@@ -108,7 +108,7 @@ async function linkMessage(e: Env, u: TgUpdate): Promise<void> {
 }
 
 /** Everything under /w/:ws that touches Telegram. Returns null when the request is not for this module. */
-export async function telegramRoutes(e: Env, ws: string, user: string, role: string, method: string, path: string, body: unknown): Promise<unknown | null> {
+export async function telegramRoutes(e: Env, ws: string, user: string, role: string, method: string, path: string, body: unknown, origin: string): Promise<unknown | null> {
   const db = e.DB, p = path.split("?")[0]!, conv = p.match(/^\/conversations\/([\w-]+)\/(messages|allow-send|simulate)$/), k = `${method} ${p}`;
   if (k === "GET /version") return db.prepare("SELECT version FROM workspaces WHERE id = ?").bind(ws).first();
   if (k === "GET /connections") { const c = await connectionFor(db, ws); return { connections: c ? [{ id: c.id, provider: "telegram", display_name: c.display_name, status: c.status, automation_enabled: false, is_enabled: !!c.is_enabled, rights: { can_reply: !!c.can_reply }, last_inbound_at: c.last_inbound_at, last_sync_at: c.last_sync_at, last_error: c.last_error, created_at: c.created_at }] : [], available: { messenger: false, telegram: configured(e) }, outbound: "allowlist" }; }
@@ -134,7 +134,19 @@ export async function telegramRoutes(e: Env, ws: string, user: string, role: str
     return { state: pend ? await applyConnection(db, JSON.parse(pend.payload) as TgConnection) : "pending" };
   }
   const m = p.match(/^\/connections\/([\w-]+)(\/check)?$/); if (!m) return null; const c = await connectionFor(db, ws); if (!c || c.id !== m[1]) return fail("not_found", 404);
-  if (m[2] && method === "POST") { const s = await recheck(e, c), i = await tg<{ url: string; pending_update_count: number }>(api(e), f, "getWebhookInfo").catch(() => null); return { ok: s === "ok", state: s === "ok" ? "ok" : s === "revoked" ? "connection_revoked" : "provider_unreachable", webhook_ok: !!i?.data.result?.url.endsWith("/webhooks/telegram"), pending_updates: i?.data.result?.pending_update_count ?? null }; }
+  if (m[2] && method === "POST") {
+    const state = await recheck(e, c);
+    const info = await tg<{ url: string }>(api(e), f, "getWebhookInfo").catch(() => null);
+    const latest = await connectionFor(db, ws);
+    const rights = latest?.id !== c.id || latest.status !== "active" || !latest.is_enabled
+      ? "connection_inactive" : !latest.can_reply ? "no_reply_right" : "ok";
+    const webhook_ok = info?.data.ok === true && info.data.result?.url === origin + "/webhooks/telegram";
+    return {
+      ok: state === "ok" && rights === "ok" && webhook_ok,
+      state: state === "revoked" ? "connection_revoked" : state !== "ok" || !info?.data.ok ? "provider_unreachable" : webhook_ok ? rights : "webhook_mismatch",
+      webhook_ok,
+    };
+  }
   if (method === "PATCH") { const b = z.object({ enabled: z.boolean() }).strict().safeParse(body); if (!b.success) return fail("beta_unavailable", 403); if (!["active", "disabled"].includes(c.status)) fail("reconnect_required"); await db.prepare("UPDATE telegram_connections SET status = ? WHERE id = ?").bind(b.data.enabled ? "active" : "disabled", c.id).run(); return { ok: true }; }
   if (method === "DELETE") { await db.batch([db.prepare("UPDATE telegram_connections SET status = 'disconnected', is_enabled = 0 WHERE id = ?").bind(c.id), db.prepare("DELETE FROM telegram_links WHERE workspace_id = ?").bind(ws), db.prepare("DELETE FROM telegram_pending WHERE telegram_user_id = ?").bind(c.owner_id)]); return { ok: true, remote: "remove_in_telegram" }; } // shared webhook and other workspaces untouched
   return null;

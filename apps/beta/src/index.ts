@@ -78,7 +78,7 @@ async function workspace(c: Context<App>) {
     await db.batch([db.prepare("UPDATE workspaces SET deletion_requested_at = ?, version = version + 1 WHERE id = ?").bind(at, ws), db.prepare("UPDATE entities SET data = json_set(data, '$.deletion_requested_at', ?) WHERE workspace_id = ? AND kind = 'workspace'").bind(at, ws)]); return c.json({ ok: true });
   }
   const members = (await db.prepare("SELECT m.user_id, m.role, u.display_name FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?").bind(ws).all()).results;
-  const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body); if (handled !== null) return c.json(handled as object);
+  const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body, new URL(c.req.url).origin); if (handled !== null) return c.json(handled as object);
   const conn = await connectionFor(db, ws);
   // Gemini is optional and capped per day across the whole beta; beyond the cap the labelled rule engine answers.
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);

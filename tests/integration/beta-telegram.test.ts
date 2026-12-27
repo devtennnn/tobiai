@@ -65,3 +65,22 @@ describe("operator endpoint", () => {
   it("never replaces a foreign webhook or uses another bot", async () => { hookUrl = "https://other.example/hook?key=abc"; let r = (await (await ops("register"))()).j; expect(r).toMatchObject({ registered: false, refused: "foreign_webhook" }); expect(JSON.stringify(r)).not.toContain("other.example"); hookUrl = ""; reply = (m) => (m === "getMe" ? { ok: true, result: { id: 1, is_bot: true, username: "khgram_bot" } } : undefined); r = (await (await ops("register"))()).j; expect(r.refused).toBe("wrong_bot"); expect(calls.map((c) => c.method)).not.toContain("setWebhook"); });
   it("registers with the secret and keeps pending updates", async () => { const r = (await (await ops("register"))()).j; expect(r).toMatchObject({ registered: true, webhook: { state: "registered", url: `${B}/webhooks/telegram` } }); const b = calls.find((c) => c.method === "setWebhook")!.body; expect(b).toMatchObject({ secret_token: HOOK, max_connections: 1 }); expect(b).not.toHaveProperty("drop_pending_updates"); });
 });
+
+it("checks the full beta webhook URL and keeps other webhook addresses private", async () => {
+  const u = await linked("Check webhook", 981);
+  const id = (await u.w("GET", "/connections")).j.connections[0].id;
+  const check = async () => (await u.w("POST", "/connections/" + id + "/check")).j;
+  const prev = hookUrl;
+  try {
+    hookUrl = "https://elsewhere.example/webhooks/telegram";
+    expect(await check()).toEqual({ ok: false, state: "webhook_mismatch", webhook_ok: false });
+    hookUrl = B + "/webhooks/telegram";
+    expect(await check()).toEqual({ ok: true, state: "ok", webhook_ok: true });
+    reply = method => method === "getBusinessConnection" ? { ok: true, result: bc(981, true, false).business_connection } : undefined;
+    expect(await check()).toMatchObject({ ok: false, state: "no_reply_right" });
+    reply = method => method === "getBusinessConnection" ? { ok: true, result: bc(981, false).business_connection } : undefined;
+    expect(await check()).toMatchObject({ ok: false, state: "connection_inactive" });
+    reply = method => method === "getWebhookInfo" ? { ok: false } : undefined;
+    expect(await check()).toMatchObject({ ok: false, state: "provider_unreachable" });
+  } finally { hookUrl = prev; }
+});
