@@ -13,7 +13,8 @@ cd apps/beta
 export CLOUDFLARE_ACCOUNT_ID="$(node -p 'require("../../tob-resources.json").beta.cloudflare_account_id')"
 CI=1 npx wrangler d1 migrations apply DB --remote
 npx wrangler deploy
-if ! npx wrangler secret list 2>/dev/null | grep -q BETA_INVITE_CODE; then
+# In Cloudflare Workers Builds the code is set separately, so it never appears in build logs.
+if [ -z "${WORKERS_CI:-}" ] && ! npx wrangler secret list 2>/dev/null | grep -q BETA_INVITE_CODE; then
   CODE="BETA-$(node -p 'require("crypto").randomBytes(6).toString("hex").toUpperCase()')"
   printf '%s' "$CODE" | npx wrangler secret put BETA_INVITE_CODE >/dev/null
   echo "Invitation code (share only with testers): $CODE"
