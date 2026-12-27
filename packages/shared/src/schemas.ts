@@ -68,10 +68,11 @@ export const InviteInput = z.object({ email: z.email().max(200).transform((v) =>
 export const ModelOutput = z.object({
   intent: z.enum(["greeting", "question", "price", "order", "booking", "payment", "complaint", "negotiation", "confirmation_request", "human", "other"]),
   reply: z.string().max(2000), used_fact_ids: z.array(z.string().max(80)).max(20), needs_staff: z.boolean(), staff_reason: z.string().max(300).nullish(),
-  request: z.object({
+  // Models often send "" or 0 for "not stated".
+  request: z.preprocess((v) => (v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "" && x !== 0 && x !== null)) : v), z.object({
     kind: z.enum(["order", "booking"]), product_id: z.string().max(80).nullish(), quantity: z.number().int().min(1).max(1000).nullish(),
     check_in: z.string().max(10).nullish(), check_out: z.string().max(10).nullish(), party_size: z.number().int().min(1).max(500).nullish(), preferences: z.string().max(500).nullish(),
-  }).nullish(),
+  }).nullish()),
 });
 export type ModelOutput = z.infer<typeof ModelOutput>;
 /** Client-supplied booking state; only the Playground accepts it. */

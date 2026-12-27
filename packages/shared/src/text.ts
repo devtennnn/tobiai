@@ -58,6 +58,8 @@ export function parseDates(raw: string, today: string): ParsedDates {
   let rest = s.replace(/\d{4}-\d{1,2}-\d{1,2}/g, " ");
   rest = rest.replace(/(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?/g, (_, d, m, y) => { const v = y ? iso(y.length === 2 ? 2000 + +y : +y, +m, +d) : nextFor(+m, +d); if (v) dates.push(v); return " "; });
   const month = MONTHS.find(([re]) => re.test(normalize(raw)))?.[1];
+  const WORDS: Record<string, number> = { ពីរ: 2, បី: 3, បួន: 4, ប្រាំពីរ: 7, ប្រាំមួយ: 6, ប្រាំ: 5, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+  rest = rest.replace(/(ប្រាំពីរ|ប្រាំមួយ|ប្រាំ|ពីរ|បី|បួន|\b(?:two|three|four|five|six|seven)\b) ?(?=យប់|នាក់|nights?|people|guests?)/g, (_, w) => `${WORDS[w]} `);
   const nightsM = rest.match(/(\d{1,2}) ?(យប់|nights?)/); const nights = nightsM ? +nightsM[1]! : /(មួយ|\bone|\ba) ?(យប់|night)/.test(rest) ? 1 : null;
   const partyM = rest.match(/(\d{1,3}) ?(នាក់|អ្នក|people|persons?|pax|guests?|adults?|neak)/); const party = partyM ? +partyM[1]! : null;
   rest = rest.replace(/\d{1,3} ?(យប់|nights?|នាក់|អ្នក|people|persons?|pax|guests?|adults?|neak)/g, " ").replace(/\b20\d{2}\b/g, " ");

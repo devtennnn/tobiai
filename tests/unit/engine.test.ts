@@ -60,6 +60,16 @@ describe("model output is untrusted", () => {
   });
 });
 
+describe("live model habits", () => {
+  it("maps short fact codes and empty request fields", async () => {
+    const codeFor = (m: string) => `[F${retrieve(base(m)).findIndex((f) => f.text.startsWith("Deluxe")) + 1}]`;
+    expect((await runEngine(base("room price?"), model({ ...ok, intent: "price", reply: "Deluxe is $40 per night.", used_fact_ids: [codeFor("room price?")] }))).action).toBe("reply");
+    const r = await runEngine(base("book deluxe 5/1 two nights"), model({ ...ok, intent: "booking", request: { kind: "booking", product_id: codeFor("book deluxe 5/1 two nights"), quantity: 0, check_in: "2027-01-05", check_out: "2027-01-07", party_size: 0, preferences: "" } })); expect(r.pending).toMatchObject({ product_id: ICON_HOTEL.catalog[1]!.id, check_out: "2027-01-07" }); expect(r.reply).toContain("guests");
+  });
+  it("explains rejected drafts and still blocks a price cited to the wrong fact", async () => { const r = await runEngine(base("room price?"), model({ ...ok, intent: "price", reply: "Deluxe is $40", used_fact_ids: ["F99"] })); expect(r).toMatchObject({ action: "handoff", rejected: { why: "unverified_price" } }); });
+  it("reads number words", () => { expect(parseDates("ពីរយប់ បីនាក់", "2026-12-27")).toMatchObject({ nights: 2, party: 3 }); expect(parseDates("ប្រាំពីរយប់", "2026-12-27").nights).toBe(7); });
+});
+
 describe("helpers", () => {
   it("parses dates conservatively", () => {
     expect(parseDates("31", "2026-12-27").explicit).toBe(false);

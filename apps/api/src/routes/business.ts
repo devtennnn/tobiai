@@ -113,7 +113,7 @@ business.post("/w/:ws/playground", member(), async (c) => {
   const res = await ctx.sql.begin((tx) => reserve(tx, ws, "playground", null)); if ("error" in res) throw new HttpError(409, res.error);
   try {
     const r = await answer(ctx, ws, "playground", { message: b.message, history: b.history, pending: p.success ? (p.data as PendingRequest) : null }); await settle(ctx.sql, { id: res.id });
-    return c.json({ reply: r.reply, action: r.action, reason: r.reason ?? null, source: r.source, facts: r.facts.map((f) => ({ id: f.id, kind: f.kind, text: f.text })), pending: r.pending, would_create_request: !!r.createRequest, usage: r.usage, engine: ctx.ai?.name ?? "none" });
+    return c.json({ reply: r.reply, action: r.action, reason: r.reason ?? null, source: r.source, facts: r.facts.map((f) => ({ id: f.id, kind: f.kind, text: f.text })), pending: r.pending, would_create_request: !!r.createRequest, usage: r.usage, rejected: r.rejected ?? null, engine: ctx.ai?.name ?? "none" });
   } catch (e) { await release(ctx.sql, { id: res.id }); throw e; }
 });
 
