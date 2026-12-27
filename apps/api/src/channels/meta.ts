@@ -12,12 +12,12 @@ export async function verifySignature(e: Pick<Env, "META_APP_SECRET">, raw: Uint
   if (!header?.startsWith("sha256=") || !e.META_APP_SECRET) return false;
   return safeEqual(header.slice(7), hex(await hmac(e.META_APP_SECRET, raw)));
 }
-interface MetaMessage { mid?: string; text?: string; is_echo?: boolean; app_id?: number | string; attachments?: { type?: string; payload?: { title?: string } }[]; num_edit?: number }
+interface MetaMessage { mid?: string; text?: string; is_echo?: boolean; app_id?: number | string; attachments?: { type?: string; payload?: { title?: string; url?: string } }[]; num_edit?: number }
 interface Messaging { sender?: { id?: string }; recipient?: { id?: string }; timestamp?: number; message?: MetaMessage; message_edit?: { mid?: string; text?: string; num_edit?: number }; postback?: { mid?: string; title?: string; payload?: string }; delivery?: { mids?: string[]; watermark?: number }; read?: { watermark?: number } }
 export interface MetaBody { object?: string; entry?: { id?: string; time?: number; messaging?: Messaging[] }[] }
 export interface Routed { scopeId: string; dedupeKey: string; event: ChannelEvent }
 
-const attach = (a: MetaMessage["attachments"]): Attachment[] => (a ?? []).slice(0, 20).map((x) => ({ type: (["image", "video", "audio", "file", "location"] as const).find((t) => t === x.type) ?? "other" }));
+const attach = (a: MetaMessage["attachments"]): Attachment[] => (a ?? []).slice(0, 20).map((x) => ({ type: (["image", "video", "audio", "file", "location"] as const).find((t) => t === x.type) ?? "other", ...(x.type === "audio" && typeof x.payload?.url === "string" && x.payload.url.length <= 3000 ? { url: x.payload.url } : {}) }));
 /** Converts one webhook POST (possibly batched across Pages) to normalized events. */
 export async function parseWebhook(e: Env, body: MetaBody): Promise<Routed[]> {
   const out: Routed[] = [];

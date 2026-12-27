@@ -15,7 +15,7 @@ const schema = {
 };
 interface GeminiResponse { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } }
 
-export async function geminiCall(env: Env, f: typeof fetch, system: string, contents: { role: "user" | "model"; parts: { text: string }[] }[], structured: boolean): Promise<{ text: string; usage: Usage }> {
+export async function geminiCall(env: Env, f: typeof fetch, system: string, contents: { role: "user" | "model"; parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] }[], structured: boolean): Promise<{ text: string; usage: Usage }> {
   const model = env.GEMINI_MODEL || DEFAULT_MODEL, started = Date.now();
   const call = () => f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },

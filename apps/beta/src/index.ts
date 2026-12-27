@@ -5,6 +5,7 @@ import { z } from "zod";
 import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
 import { randomToken, sha256 } from "../../api/src/crypto.ts";
 import { aiFor, limited, summarize } from "./draft.ts";
+import { transcribeMessage } from "./voice.ts";
 import { insertAll, load, save } from "./store.ts";
 import { blockedBy } from "./channel.ts";
 import { messenger, messengerRoutes, pageFor, pageLive } from "./messenger.ts";
@@ -82,6 +83,13 @@ async function workspace(c: Context<App>) {
   if (sum && method === "POST") {
     const v = (await load(db, ws))?.state.convs.find((x) => x.id === sum[1]) ?? fail("not_found", 404); if (v.real && !v.send_allowed) fail("test_account_required"); if ((await aiFor(c.env, ws)).name === "demo-rules") fail("ai_not_configured", 503);
     return c.json({ summary: await summarize(c.env, ws, sum[1]!) });
+  }
+  const voice = path.match(/^\/conversations\/([\w-]+)\/transcribe$/);
+  if (voice && method === "POST") {
+    const b = z.object({ message_id: z.string().max(100) }).safeParse(body); if (!b.success) return fail("validation", 422);
+    const v = (await load(db, ws))?.state.convs.find((x) => x.id === voice[1]) ?? fail("not_found", 404), m = v.messages.find((x: any) => x.id === b.data.message_id && x.direction === "in" && !x.deleted_at && x.attachments?.some((a: any) => a.type === "audio")) ?? fail("not_found", 404);
+    if (v.real && !v.send_allowed) fail("test_account_required"); if (m.transcript) return c.json({ ok: true }); if ((await aiFor(c.env, ws)).name === "demo-rules") fail("ai_not_configured", 503);
+    const why = await transcribeMessage(c.env, ws, v.id, m); if (why) fail(why, 502); return c.json({ ok: true });
   }
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
   const ai = callsAi ? await aiFor(c.env, ws) : rulesProvider;

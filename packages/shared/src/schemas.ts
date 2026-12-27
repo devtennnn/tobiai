@@ -10,6 +10,7 @@ export type Role = z.infer<typeof Role>;
 export const Attachment = z.object({
   type: z.enum(["image", "video", "audio", "file", "location", "sticker", "contact", "other"]),
   provider_file_id: z.string().max(500).optional(), name: z.string().max(200).optional(), size: z.number().optional(),
+  url: z.string().max(3000).optional(), // voice messages only; the address expires
 });
 export type Attachment = z.infer<typeof Attachment>;
 
