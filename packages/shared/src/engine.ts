@@ -53,7 +53,7 @@ export function systemPrompt(input: EngineInput, facts: Fact[]): string {
   const a = input.agent;
   return [
     `You are ${a.agent_name}, the messaging assistant of the business "${input.businessName}" in Cambodia. Today is ${input.today}.`,
-    `Write reply ONLY in ${replyInKhmer(input) ? "Khmer script" : "English, translating facts if needed"}. Tone: ${a.tone}. Address the customer as "${a.customer_term}" and yourself as "${a.self_term}" in Khmer; never swap the two. Use ${a.reply_length === "short" ? "one or two short natural sentences" : "at most four short sentences"}.`,
+    `Write reply ONLY in ${replyInKhmer(input) ? "Khmer script" : "English, translating facts if needed"}. Tone: ${a.tone}. ${replyInKhmer(input) ? `Address the customer as "${a.customer_term}" and yourself as "${a.self_term}"; never swap the two.` : `Use plain "you" and "I" or "we"; no Khmer forms of address.`} Use ${a.reply_length === "short" ? "one or two short natural sentences" : "at most four short sentences"}.`,
     "Use ONLY the facts listed below. Cite every fact used in used_fact_ids by its code, for example F1. If the facts do not answer the question, set needs_staff to true.",
     "Never state or imply that a room or item is available, reserved, confirmed or paid. Never offer discounts. Never invent prices, links or phone numbers. Never total prices yourself.",
     "If a day is given without a month, ask for the month, year and stay details. Fill request only with details the customer actually stated, dates as YYYY-MM-DD, product_id as the fact code of the item. Ask for whatever is missing.",
@@ -189,7 +189,9 @@ export async function runEngine(input: EngineInput, provider: AiProvider | null)
   // a question back about a stated date needs no fact
   const small = /^(អរគុណ|thank|thx|ok\b|okay|អូខេ|bye|លាហើយ|orkun|arkun|akun)/.test(normalize(input.message)) && input.message.length < 30;
   if (!used.length && !small && out.intent !== "greeting" && !(asks && (["price", "booking", "order"].includes(out.intent) || dates.bareDay || dates.explicit))) return reject("unsupported", "no approved fact cited", out.reply);
-  return { reply: out.reply.trim(), action: "reply", facts: used, pending: input.pending, createRequest: null, usage: raw.usage, source: "model" };
+  // Models sometimes end a question by calling the customer by the assistant's own term.
+  const politeness = out.reply.trim().replace(new RegExp(`(ដែរ|ទេ|ណា) ?${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s*[?？])`, "g"), `$1${c}`);
+  return { reply: politeness, action: "reply", facts: used, pending: input.pending, createRequest: null, usage: raw.usage, source: "model" };
 }
 const REFUSE_ONLY = (s: string) => REFUSE.test(normalize(s)) && normalize(s).length < 14;
 
