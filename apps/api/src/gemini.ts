@@ -23,7 +23,11 @@ export async function geminiCall(env: Env, f: typeof fetch, system: string, cont
   });
   let res = await call();
   if ([429, 500, 503].includes(res.status)) { await new Promise((r) => setTimeout(r, 1200)); res = await call(); } // generating text again is harmless
-  if (!res.ok) throw new Error(`gemini_http_${res.status}`);
+  if (!res.ok) { // the reason, never the prompt or key
+    const why = ((await res.json().catch(() => null)) as { error?: { status?: string; message?: string } } | null)?.error;
+    console.warn(JSON.stringify({ event: "gemini_refused", http: res.status, status: why?.status ?? null, location_blocked: /location is not supported/i.test(why?.message ?? "") }));
+    throw new Error(`gemini_http_${res.status}`);
+  }
   const data = (await res.json()) as GeminiResponse;
   const input = data.usageMetadata?.promptTokenCount ?? 0, output = (data.usageMetadata?.candidatesTokenCount ?? 0) + (data.usageMetadata?.thoughtsTokenCount ?? 0);
   // USD per million tokens equals micro-USD per token.

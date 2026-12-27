@@ -4,7 +4,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
 import { randomToken, sha256 } from "../../api/src/crypto.ts";
-import { aiFor, limited } from "./draft.ts";
+import { aiFor, limited, summarize } from "./draft.ts";
 import { insertAll, load, save } from "./store.ts";
 import { blockedBy } from "./channel.ts";
 import { messenger, messengerRoutes, pageFor, pageLive } from "./messenger.ts";
@@ -78,6 +78,11 @@ async function workspace(c: Context<App>) {
   const facebook = await messengerRoutes(c.env, ws, m.role, method, path, body); if (facebook !== null) return c.json(facebook as object);
   const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body, new URL(c.req.url).origin); if (handled !== null) return c.json(handled as object);
   const conn = await connectionFor(db, ws), page = await pageFor(c.env, ws);
+  const sum = path.match(/^\/conversations\/([\w-]+)\/summary$/);
+  if (sum && method === "POST") {
+    const v = (await load(db, ws))?.state.convs.find((x) => x.id === sum[1]) ?? fail("not_found", 404); if (v.real && !v.send_allowed) fail("test_account_required"); if ((await aiFor(c.env, ws)).name === "demo-rules") fail("ai_not_configured", 503);
+    return c.json({ summary: await summarize(c.env, ws, sum[1]!) });
+  }
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
   const ai = callsAi ? await aiFor(c.env, ws) : rulesProvider;
   for (let i = 0; i < 4; i++) {
