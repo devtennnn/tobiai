@@ -48,6 +48,7 @@ async function ui() {
     const conflicts = p.getByText(/សំណួរនេះមានចម្លើយអនុម័តខុសគ្នា/);
     await conflicts.first().waitFor();
     ok(await conflicts.count() === 2, "both conflicting approvals are marked");
+    await p.goto(`${B}/app/connections`); await p.getByText("ជំហាន 2៖ ពិនិត្យសិទ្ធិ Page").waitFor(); ok(await p.getByRole("button", { name: "ទៅជំហាន 1" }).count() === 1, "the Page check asks for a linked account first"); await p.getByRole("button", { name: "ទៅជំហាន 1" }).click(); await p.getByText("ជំហាន 1៖ ចូល TOB AI ដោយ Facebook").waitFor(); ok(await p.getByRole("button", { name: "ភ្ជាប់ Facebook ទៅគណនីនេះ" }).count() === 0, "no Facebook button before it is set up");
     for (const r of ["", "inbox", "customers", "products", "orders", "agent", "knowledge", "playground", "analytics", "connections", "billing", "settings"]) { await p.goto(`${B}/app/${r}`); await p.locator(".page, .inbox").waitFor(); await p.waitForLoadState("networkidle"); await p.locator(".skeleton").first().waitFor({state:"hidden"}); ok(!(await p.locator("[role=alert], .skeleton").count()), `/app/${r} loads`); ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `/app/${r} fits`); }
   } catch (e) { await p.screenshot({ path: join(OUT, "d1-fail.png") }); ok(false, `ui: ${(e as Error).message.slice(0, 300)}`); } await b.close();
 }

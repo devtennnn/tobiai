@@ -1,35 +1,25 @@
 /** Open registration: accounts and saved data on D1, simulated chats, and Telegram Business. One Facebook Page. */
 import { Hono, type Context } from "hono";
-import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import { getCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
 import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
-import { randomToken, sha256 } from "../../api/src/crypto.ts";
+import { sha256 } from "../../api/src/crypto.ts";
 import { aiFor, limited, summarize, deferredAI, quotaFor } from "./draft.ts";
 import { transcribeMessage } from "./voice.ts";
 import { insertAll, load, save } from "./store.ts";
 import { blockedBy } from "./channel.ts";
+import { facebookAccount, facebookPages, facebookPublic, facebookRemoval, deletionStatus } from "./facebook.ts";
+import { COOKIE, ipKey, json, newKey, normal, parse, signIn } from "./session.ts";
 import { messenger, messengerRoutes, pageFor, pageLive } from "./messenger.ts";
 import { connectionFor, ops, telegramLive, telegramRoutes, webhook } from "./telegram.ts";
 
-export interface Env { DB: D1Database; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string; META_APP_ID?: string; META_PAGE_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; GEMINI_CALLS_PER_WORKSPACE?: string }
+export interface Env { DB: D1Database; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string; META_APP_ID?: string; META_PAGE_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; GEMINI_CALLS_PER_WORKSPACE?: string; FACEBOOK_LOGIN?: string; META_LOGIN_CONFIG_ID?: string; META_PAGES_CONFIG_ID?: string }
 export type App = { Bindings: Env; Variables: { user: string } };
-const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, COOKIE = "__Host-tob_beta", now = () => new Date().toISOString();
+const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, now = () => new Date().toISOString();
 const root = new Hono<App>(), app = root.basePath("/api");
 root.post("/webhooks/telegram", webhook); // machine to machine: authenticated by the secret header, so no origin check
 root.route("/webhooks/meta", messenger);
-
-const ipKey = async (c: Context<App>) => (await sha256(`ip:${new Date().toISOString().slice(0, 10)}:${c.req.header("cf-connecting-ip") ?? "local"}`)).slice(0, 24);
-async function json(c: Context<App>): Promise<unknown> {
-  if (!c.req.header("content-type")?.includes("application/json")) return undefined; const t = await c.req.text(); if (t.length > 100_000) fail("too_large", 413); try { return JSON.parse(t); } catch { return fail("invalid_json", 400); }
-}
-async function parse<T extends z.ZodType>(c: Context<App>, s: T): Promise<z.output<T>> { const r = s.safeParse(await json(c)); return r.success ? r.data : fail("validation", 422); }
-async function signIn(c: Context<App>, user: string) {
-  const token = randomToken(); await c.env.DB.batch([c.env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()), c.env.DB.prepare("INSERT INTO sessions VALUES (?,?,?)").bind(await sha256(token), user, new Date(Date.now() + 30 * 864e5).toISOString())]);
-  setCookie(c, COOKIE, token, { httpOnly: true, secure: true, sameSite: "Strict", path: "/", maxAge: 30 * 86400 });
-}
-/** Easy to copy by hand: 25 letters and digits without look-alikes, about 123 bits. Only its hash is stored. */
-function newKey() { const A = "ABCDEFGHJKMNPQRSTVWXYZ23456789", out: string[] = []; while (out.length < 25) for (const b of crypto.getRandomValues(new Uint8Array(40))) if (b < 240 && out.length < 25) out.push(A[b % 30]!); return `TOB-${out.join("").match(/.{5}/g)!.join("-")}`; }
-const normal = (k: string) => k.toUpperCase().replace(/[^A-Z0-9]/g, "");
+root.post("/webhooks/facebook/:kind{deauthorize|data-deletion}", facebookRemoval); // signed by Meta
 
 app.use("*", async (c, next) => { if (c.req.method !== "GET" && c.req.header("origin") !== new URL(c.req.url).origin) fail("bad_origin", 403); await next(); c.header("cache-control", "no-store"); c.header("x-content-type-options", "nosniff"); });
 root.onError((e, c) => { if (e instanceof SandboxError) return c.json({ error: e.code, message: e.detail }, e.status as 409); console.error(JSON.stringify({ level: "error", event: "unhandled", name: e.name, message: /D1_|SQLITE/.test(e.message) ? e.message.slice(0, 120) : "" })); return c.json({ error: "internal" }, 500); });
@@ -37,7 +27,9 @@ root.notFound((c) => c.json({ error: "not_found" }, 404));
 
 app.get("/health", async (c) => { await c.env.DB.prepare("SELECT count(*) FROM workspaces").first(); return c.json({ ok: true, database: "d1" }); });
 app.get("/public/config", (c) => c.json({ error: "not_found" }, 404)); // the page falls back to the draft plans
+app.get("/public/deletion/:code", deletionStatus);
 app.post("/ops/telegram", ops);
+app.route("/auth/facebook", facebookPublic);
 app.post("/auth/signup", async (c) => {
   if (await limited(c.env.DB, `signup:${await ipKey(c)}`, 10, 3600)) fail("rate_limited", 429);
   const b = await parse(c, z.object({ name: z.string().trim().min(1).max(60) }));
@@ -59,6 +51,7 @@ app.get("/me", async (c) => {
   const [u, w] = await db.batch<any>([db.prepare("SELECT display_name, locale FROM users WHERE id = ?").bind(uid), db.prepare("SELECT m.workspace_id id, m.role, e.data FROM members m JOIN workspaces w ON w.id = m.workspace_id JOIN entities e ON e.workspace_id = m.workspace_id AND e.kind = 'workspace' WHERE m.user_id = ? ORDER BY w.created_at").bind(uid)]);
   return c.json({ user_id: uid, email: "", platform_admin: false, profile: u!.results[0], workspaces: w!.results.map((x: any) => { const d = JSON.parse(x.data); return { id: x.id, role: x.role, name: d.name, is_demo: false, onboarding: d.onboarding }; }) });
 });
+app.route("/me/facebook", facebookAccount);
 app.patch("/me", async (c) => { const b = await parse(c, z.object({ display_name: z.string().trim().max(120) })); await c.env.DB.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(b.display_name, c.var.user).run(); return c.json({ ok: true }); });
 app.post("/workspaces", async (c) => {
   const b = await parse(c, WorkspaceCreate), db = c.env.DB, n = await db.prepare("SELECT count(*) n FROM members WHERE user_id = ?").bind(c.var.user).first<{ n: number }>(); if (n!.n >= 3) fail("beta_limit");
@@ -76,6 +69,7 @@ async function workspace(c: Context<App>) {
     await db.batch([db.prepare("UPDATE workspaces SET deletion_requested_at = ?, version = version + 1 WHERE id = ?").bind(at, ws), db.prepare("UPDATE entities SET data = json_set(data, '$.deletion_requested_at', ?) WHERE workspace_id = ? AND kind = 'workspace'").bind(at, ws)]); return c.json({ ok: true });
   }
   const members = (await db.prepare("SELECT m.user_id, m.role, u.display_name FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?").bind(ws).all()).results;
+  const checked = await facebookPages(c, ws, m.role, method, path); if (checked !== null) return c.json(checked);
   const facebook = await messengerRoutes(c.env, ws, m.role, method, path, body); if (facebook !== null) return c.json(facebook as object);
   const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body, new URL(c.req.url).origin); if (handled !== null) return c.json(handled as object);
   const conn = await connectionFor(db, ws), page = await pageFor(c.env, ws);

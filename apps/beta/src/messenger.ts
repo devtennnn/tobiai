@@ -20,7 +20,7 @@ export const pageFor = (e: Env, ws: string) => e.DB.prepare("SELECT * FROM messe
 export const pageLive = (e: Env, p: Page | null): Live | null => p && { id: p.id, active: p.status === "active", can_reply: true, send_ready: !!e.META_PAGE_ACCESS_TOKEN };
 
 type Graph = { id?: string; name?: string; data?: { permission?: string; status?: string }[]; error?: { code?: number; error_subcode?: number; type?: string } };
-async function graph(e: Env, path: string, proof: boolean) {
+export async function graph(e: Env, path: string, proof: boolean) {
   const token = pageToken(e), u = new URL(`https://graph.facebook.com/${api(e).META_GRAPH_VERSION}/${path}`); if (proof) u.searchParams.set("appsecret_proof", hex(await hmac(e.META_APP_SECRET!, token)));
   const r = await f(u.toString(), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null); return r ? { status: r.status, d: (await r.json().catch(() => ({}))) as Graph } : null;
 }
