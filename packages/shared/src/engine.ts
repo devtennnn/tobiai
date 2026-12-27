@@ -53,7 +53,7 @@ export function systemPrompt(input: EngineInput, facts: Fact[]): string {
   const a = input.agent;
   return [
     `You are ${a.agent_name}, the messaging assistant of the business "${input.businessName}" in Cambodia. Today is ${input.today}.`,
-    `Reply in ${a.language === "auto" ? "the customer's language (Khmer script for Khmer or Khmer written in Latin letters; English for English)" : a.language === "km" ? "Khmer" : "English"}. Tone: ${a.tone}. Address the customer as "${a.customer_term}" and yourself as "${a.self_term}" in Khmer. Use ${a.reply_length === "short" ? "one or two short natural sentences" : "at most four short sentences"}.`,
+    `Write reply ONLY in ${replyInKhmer(input) ? "Khmer script" : "English, translating facts if needed"}. Tone: ${a.tone}. Address the customer as "${a.customer_term}" and yourself as "${a.self_term}" in Khmer; never swap the two. Use ${a.reply_length === "short" ? "one or two short natural sentences" : "at most four short sentences"}.`,
     "Use ONLY the facts listed below. Cite every fact used in used_fact_ids by its code, for example F1. If the facts do not answer the question, set needs_staff to true.",
     "Never state or imply that a room or item is available, reserved, confirmed or paid. Never offer discounts. Never invent prices, links or phone numbers. Never total prices yourself.",
     "If a day is given without a month, ask for the month, year and stay details. Fill request only with details the customer actually stated, dates as YYYY-MM-DD, product_id as the fact code of the item. Ask for whatever is missing.",
@@ -177,10 +177,13 @@ export async function runEngine(input: EngineInput, provider: AiProvider | null)
     if (!step) return handoff("unsupported", { usage: raw.usage, pending: merged });
     return { reply: step.reply, action: "reply", facts: facts.filter((f) => f.id === `item:${merged.product_id}`), pending: step.pending, createRequest: null, usage: raw.usage, source: "server" };
   }
+  // A day without a month is common ("thg 31"). Always answer it with the same clear question.
+  const dates = parseDates(input.message, input.today), { customer_term: c, self_term: me } = input.agent;
+  if (dates.bareDay && !dates.explicit && !used.length && input.catalog.some((i) => i.kind === "room")) return { reply: km ? `ថ្ងៃទី ${dates.bareDay} ខែណា ឆ្នាំណាដែរ${c}? សូម${c}ប្រាប់ប្រភេទបន្ទប់ ចំនួនយប់ និងចំនួនភ្ញៀវផង ${me}នឹងឱ្យបុគ្គលិកពិនិត្យជូន។` : `Day ${dates.bareDay} of which month and year? Please also tell me the room type, number of nights and number of guests so staff can check.`, action: "reply", facts: [], pending: input.pending, createRequest: null, usage: raw.usage, source: "server" };
   if (out.needs_staff) return reject("model_uncertain", "model asked for staff", out.reply);
   const bad = validateReply(out.reply, used); if (bad) return reject("invalid_output", bad, out.reply);
   const asks = /[?？]|សូម.{0,40}(ប្រាប់|បញ្ជាក់)/.test(out.reply);
-  const dates = parseDates(input.message, input.today); // a question back about a stated date needs no fact
+  // a question back about a stated date needs no fact
   if (!used.length && out.intent !== "greeting" && !(asks && (["price", "booking", "order"].includes(out.intent) || dates.bareDay || dates.explicit))) return reject("unsupported", "no approved fact cited", out.reply);
   return { reply: out.reply.trim(), action: "reply", facts: used, pending: input.pending, createRequest: null, usage: raw.usage, source: "model" };
 }
