@@ -1,6 +1,6 @@
 # Build status (2026-12-27)
 
-Branch `devtennnn/kind-hamilton-b56l7z`. Nothing has been deployed. No provider, customer or KHGRAM resource was touched.
+Branch `devtennnn/kind-hamilton-b56l7z`. No production deployment. No provider, customer or KHGRAM resource was touched.
 
 | Feature | State |
 | --- | --- |
@@ -8,6 +8,7 @@ Branch `devtennnn/kind-hamilton-b56l7z`. Nothing has been deployed. No provider,
 | Sign-up, email check, reset, roles, invitations | Implemented and locally tested against an Auth stand-in; not yet on real Supabase. No Google/Facebook sign-in |
 | Realtime inbox | Implemented; polling tested. Supabase Realtime path awaiting a real project |
 | Landing, demo, 12 workspace pages, onboarding, Khmer/English | Implemented and locally tested in Chromium. **Original UI not matched yet**: the zip was not supplied, the robot is a placeholder, old hash-link names are best guesses |
+| Free beta on Cloudflare D1 (`apps/beta`) | Implemented and tested locally in workerd (47 checks). Database `tob-ai-beta-db` created with its tables; Worker `tob-ai-beta` not deployed yet: run `npm run deploy:beta` |
 | Safari on iPhone and Mac | Not tested |
 | Knowledge, agent settings, Playground, guards | Implemented and locally tested with the rule engine |
 | Gemini replies and summaries | Implemented, tested with stubs; awaiting key |

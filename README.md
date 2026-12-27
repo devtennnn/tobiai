@@ -51,3 +51,21 @@ Without `GEMINI_API_KEY` in `.env.local`, local replies come from a labelled rul
 ## Free beta, no server
 
 `npm run build:beta` writes `dist/tob-ai-beta.html`: the landing page and full demo in one file, with fictional data, no account and no network calls. Changes made in it disappear on reload.
+
+## Free beta with saved data (Cloudflare D1)
+
+`apps/beta` is a separate Worker with its own D1 database. It reuses the web app and AI engine, but has **no code path to Facebook or Telegram**: customers are simulated. It is a stepping stone, not the production backend, which remains Postgres/Supabase.
+
+- Join with an invitation code, then sign in with a private key. No email or password is stored; only a hash of the key.
+- Rows are JSON per item in `entities`. Changes are written in one D1 batch guarded by a workspace version, so concurrent edits cannot overwrite each other silently.
+- Limits per workspace: 200 FAQs, 200 products, 300 contacts, 100 chats, 2,000 messages.
+- Optional: `cd apps/beta && npx wrangler secret put GEMINI_API_KEY` turns on real AI, capped at 200 calls a day for the whole beta. Without it the labelled rule engine answers.
+
+```bash
+npm run dev:d1
+```
+```bash
+npx wrangler login && npm run deploy:beta
+```
+
+`deploy:beta` refuses any Worker or database other than the ones listed under `beta` in `tob-resources.json`. For local use put `BETA_INVITE_CODE=anything` in `apps/beta/.dev.vars`. To move to Supabase later, see the header of `scripts/import-beta.ts`: it carries over the agent, FAQs, products and customers, not simulated chats.

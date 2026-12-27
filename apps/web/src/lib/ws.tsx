@@ -1,17 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, call, type Call } from "./api.ts";
 import { createDemo } from "./demo.ts";
-import { supabase, useSession } from "./session.tsx";
+import { D1, supabase, useSession } from "./session.tsx";
 export interface Ws { id: string; name: string; role: "owner" | "admin" | "staff"; demo: boolean; api: Call; base: string; version: number; admin: boolean }
 const Ctx = createContext<Ws>(null as never); export const useWs = () => useContext(Ctx);
 /** Live workspace: `api("GET", "/faqs")` is scoped to it. Realtime only says "something changed"; data always comes from the API. */
 export function LiveWs({ id, children }: { id: string; children: ReactNode }) {
   const { me } = useSession(), w = me!.workspaces.find((x) => x.id === id)!, [version, setVersion] = useState(0);
-  const api = useCallback<Call>((m, p, b) => call(m, `/w/${id}${p}`, b), [id]);
+  const api = useCallback<Call>(async (m, p, b) => { const r = await call(m, `/w/${id}${p}`, b); if (D1 && m !== "GET" && !p.endsWith("/read")) setVersion((v) => v + 1); return r; }, [id]);
   useEffect(() => {
     let live = false, timer: ReturnType<typeof setTimeout> | undefined; const bump = () => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); };
     const ch = import.meta.env.VITE_SUPABASE_URL ? supabase?.channel(`ws:${id}`, { config: { private: true } }).on("broadcast", { event: "changed" }, bump).subscribe((s) => { live = s === "SUBSCRIBED"; }) : undefined;
-    let n = 0; const poll = setInterval(() => { if (!document.hidden && navigator.onLine && (!live || ++n % 10 === 0)) bump(); }, 6000), vis = () => { if (!document.hidden) bump(); };
+    let n = 0; const poll = setInterval(() => { if (!D1 && !document.hidden && navigator.onLine && (!live || ++n % 10 === 0)) bump(); }, 6000), vis = () => { if (!document.hidden) bump(); };
     document.addEventListener("visibilitychange", vis); window.addEventListener("online", bump);
     return () => { clearInterval(poll); clearTimeout(timer); document.removeEventListener("visibilitychange", vis); window.removeEventListener("online", bump); if (ch) void supabase?.removeChannel(ch); };
   }, [id]);

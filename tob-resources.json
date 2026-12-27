@@ -1,6 +1,32 @@
 {
   "_comment": "Allowlist of TOB AI resources. Preflight blocks any remote action on a target that is not listed here. Fill in real ids after creating dedicated resources. No secrets in this file.",
   "git_remote": "devtennnn/tobiai",
-  "staging": { "worker": "tob-ai-staging", "origin": "", "supabase_ref": "", "hyperdrive_id": "", "queue": "tob-ai-staging-jobs", "r2_bucket": "tob-ai-staging-media", "meta_app_id": "", "telegram_bot_id": "", "cloudflare_account_id": "" },
-  "production": { "worker": "tob-ai-production", "origin": "", "supabase_ref": "", "hyperdrive_id": "", "queue": "tob-ai-production-jobs", "r2_bucket": "tob-ai-production-media", "meta_app_id": "", "telegram_bot_id": "", "cloudflare_account_id": "" }
+  "staging": {
+    "worker": "tob-ai-staging",
+    "origin": "",
+    "supabase_ref": "",
+    "hyperdrive_id": "",
+    "queue": "tob-ai-staging-jobs",
+    "r2_bucket": "tob-ai-staging-media",
+    "meta_app_id": "",
+    "telegram_bot_id": "",
+    "cloudflare_account_id": ""
+  },
+  "production": {
+    "worker": "tob-ai-production",
+    "origin": "",
+    "supabase_ref": "",
+    "hyperdrive_id": "",
+    "queue": "tob-ai-production-jobs",
+    "r2_bucket": "tob-ai-production-media",
+    "meta_app_id": "",
+    "telegram_bot_id": "",
+    "cloudflare_account_id": ""
+  },
+  "beta": {
+    "worker": "tob-ai-beta",
+    "d1_name": "tob-ai-beta-db",
+    "d1_id": "b0561e90-7d55-4f89-81f8-5ed72bd0a6f1",
+    "cloudflare_account_id": "91f8f23cf26f680718083be4d261a6c7"
+  }
 }

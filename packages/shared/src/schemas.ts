@@ -1,4 +1,6 @@
 import { z } from "zod";
+// No eval: it is blocked by our Content-Security-Policy and by Workers.
+z.config({ jitless: true });
 
 export const Provider = z.enum(["messenger", "telegram"]);
 export type Provider = z.infer<typeof Provider>;
@@ -72,3 +74,5 @@ export const ModelOutput = z.object({
   }).nullish(),
 });
 export type ModelOutput = z.infer<typeof ModelOutput>;
+/** Client-supplied booking state; only the Playground accepts it. */
+export const PendingInput = z.object({ kind: z.enum(["order", "booking"]), stage: z.enum(["collecting", "awaiting_agreement"]), product_id: z.string().max(80).nullish(), quantity: z.number().int().min(1).max(1000).nullish(), check_in: z.iso.date().nullish(), check_out: z.iso.date().nullish(), party_size: z.number().int().min(1).max(500).nullish(), preferences: z.string().max(500).nullish(), total_minor: z.number().optional(), currency: z.enum(["USD", "KHR"]).optional() });

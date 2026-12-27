@@ -1,0 +1,88 @@
+/** Free beta: accounts and saved data on D1, simulated chats only. There is no code path to Facebook or Telegram here. */
+import { Hono, type Context } from "hono";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+import { z } from "zod";
+import { DEFAULT_AGENT, handleSandbox, rulesProvider, SandboxError, WorkspaceCreate, type SandboxState } from "@tob/shared";
+import { randomToken, safeEqual, sha256 } from "../../api/src/crypto.ts";
+import { providerFor } from "../../api/src/gemini.ts";
+import type { Env as ApiEnv } from "../../api/src/env.ts";
+import { insertAll, load, save } from "./store.ts";
+
+export interface Env { DB: D1Database; BETA_INVITE_CODE?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string }
+type App = { Bindings: Env; Variables: { user: string } };
+const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, COOKIE = "__Host-tob_beta", now = () => new Date().toISOString();
+const app = new Hono<App>().basePath("/api");
+
+async function limited(db: D1Database, key: string, max: number, seconds: number) {
+  const w = Math.floor(Date.now() / 1000 / seconds), r = await db.prepare("INSERT INTO rate_limits(key, window, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window = ?2 THEN count + 1 ELSE 1 END, window = ?2 RETURNING count").bind(key, w).first<{ count: number }>();
+  return r!.count > max;
+}
+const ipKey = async (c: Context<App>) => (await sha256(`ip:${new Date().toISOString().slice(0, 10)}:${c.req.header("cf-connecting-ip") ?? "local"}`)).slice(0, 24);
+async function json(c: Context<App>): Promise<unknown> {
+  if (!c.req.header("content-type")?.includes("application/json")) return undefined; const t = await c.req.text(); if (t.length > 100_000) fail("too_large", 413); try { return JSON.parse(t); } catch { return fail("invalid_json", 400); }
+}
+async function parse<T extends z.ZodType>(c: Context<App>, s: T): Promise<z.output<T>> { const r = s.safeParse(await json(c)); return r.success ? r.data : fail("validation", 422); }
+async function signIn(c: Context<App>, user: string) {
+  const token = randomToken(); await c.env.DB.batch([c.env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now()), c.env.DB.prepare("INSERT INTO sessions VALUES (?,?,?)").bind(await sha256(token), user, new Date(Date.now() + 30 * 864e5).toISOString())]);
+  setCookie(c, COOKIE, token, { httpOnly: true, secure: true, sameSite: "Strict", path: "/", maxAge: 30 * 86400 });
+}
+/** Easy to copy by hand: 25 letters and digits without look-alikes, about 123 bits. Only its hash is stored. */
+function newKey() { const A = "ABCDEFGHJKMNPQRSTVWXYZ23456789", out: string[] = []; while (out.length < 25) for (const b of crypto.getRandomValues(new Uint8Array(40))) if (b < 240 && out.length < 25) out.push(A[b % 30]!); return `TOB-${out.join("").match(/.{5}/g)!.join("-")}`; }
+const normal = (k: string) => k.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+app.use("*", async (c, next) => { if (c.req.method !== "GET" && c.req.header("origin") !== new URL(c.req.url).origin) fail("bad_origin", 403); await next(); c.header("cache-control", "no-store"); c.header("x-content-type-options", "nosniff"); });
+app.onError((e, c) => { if (e instanceof SandboxError) return c.json({ error: e.code, message: e.detail }, e.status as 409); console.error(JSON.stringify({ level: "error", event: "unhandled", name: e.name, message: /D1_|SQLITE/.test(e.message) ? e.message.slice(0, 120) : "" })); return c.json({ error: "internal" }, 500); });
+app.notFound((c) => c.json({ error: "not_found" }, 404));
+
+app.get("/health", async (c) => { await c.env.DB.prepare("SELECT count(*) FROM workspaces").first(); return c.json({ ok: true, database: "d1" }); });
+app.get("/public/config", (c) => c.json({ error: "not_found" }, 404)); // the page falls back to the draft plans
+app.post("/auth/signup", async (c) => {
+  if (await limited(c.env.DB, `signup:${await ipKey(c)}`, 10, 3600)) fail("rate_limited", 429);
+  const b = await parse(c, z.object({ invite_code: z.string().max(100), name: z.string().trim().min(1).max(60) }));
+  if (!c.env.BETA_INVITE_CODE || !(await safeEqual(normal(b.invite_code), normal(c.env.BETA_INVITE_CODE)))) fail("invite_code_wrong", 403);
+  const key = newKey(), id = crypto.randomUUID(); await c.env.DB.prepare("INSERT INTO users(id, key_hash, display_name, created_at) VALUES (?,?,?,?)").bind(id, await sha256(normal(key)), b.name, now()).run();
+  await signIn(c, id); return c.json({ key }, 201); // shown once
+});
+app.post("/auth/login", async (c) => {
+  if (await limited(c.env.DB, `login:${await ipKey(c)}`, 20, 3600)) fail("rate_limited", 429);
+  const b = await parse(c, z.object({ key: z.string().max(100) })), u = await c.env.DB.prepare("SELECT id FROM users WHERE key_hash = ?").bind(await sha256(normal(b.key))).first<{ id: string }>();
+  if (!u) return fail("beta_key_wrong", 401); await signIn(c, u.id); return c.json({ ok: true });
+});
+app.use("*", async (c, next) => {
+  const t = getCookie(c, COOKIE), s = t ? await c.env.DB.prepare("SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?").bind(await sha256(t), now()).first<{ user_id: string }>() : null;
+  if (!s) return fail("sign_in_required", 401); c.set("user", s.user_id); await next();
+});
+app.post("/auth/logout", async (c) => { await c.env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(getCookie(c, COOKIE)!)).run(); deleteCookie(c, COOKIE, { path: "/", secure: true }); return c.json({ ok: true }); });
+app.get("/me", async (c) => {
+  const db = c.env.DB, uid = c.var.user; await db.prepare("DELETE FROM workspaces WHERE deletion_requested_at < ? AND id IN (SELECT workspace_id FROM members WHERE user_id = ?)").bind(new Date(Date.now() - 7 * 864e5).toISOString(), uid).run();
+  const [u, w] = await db.batch<any>([db.prepare("SELECT display_name, locale FROM users WHERE id = ?").bind(uid), db.prepare("SELECT m.workspace_id id, m.role, e.data FROM members m JOIN workspaces w ON w.id = m.workspace_id JOIN entities e ON e.workspace_id = m.workspace_id AND e.kind = 'workspace' WHERE m.user_id = ? ORDER BY w.created_at").bind(uid)]);
+  return c.json({ user_id: uid, email: "", platform_admin: false, profile: u!.results[0], workspaces: w!.results.map((x: any) => { const d = JSON.parse(x.data); return { id: x.id, role: x.role, name: d.name, is_demo: true, onboarding: d.onboarding }; }) });
+});
+app.patch("/me", async (c) => { const b = await parse(c, z.object({ display_name: z.string().trim().max(120) })); await c.env.DB.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(b.display_name, c.var.user).run(); return c.json({ ok: true }); });
+app.post("/workspaces", async (c) => {
+  const b = await parse(c, WorkspaceCreate), db = c.env.DB, n = await db.prepare("SELECT count(*) n FROM members WHERE user_id = ?").bind(c.var.user).first<{ n: number }>(); if (n!.n >= 3) fail("beta_limit");
+  const id = crypto.randomUUID(), state: SandboxState = { workspace: { id, ...b, email: b.email ?? null, timezone: "Asia/Phnom_Penh", locale: "km", role: "owner", is_demo: true, onboarding: { step: 2 }, retention_days: 365, daily_ai_spend_limit_micros: 0, deletion_requested_at: null, created_at: now() }, agent: DEFAULT_AGENT, faqs: [], products: [], contacts: [], convs: [], orders: [], meta: { id: "meta", seq: 0, num: 100, play: 0 } };
+  await db.batch([db.prepare("INSERT INTO workspaces(id, created_at) VALUES (?,?)").bind(id, now()), db.prepare("INSERT INTO members VALUES (?,?,'owner')").bind(id, c.var.user), ...insertAll(db, id, state)]); return c.json({ id }, 201);
+});
+app.all("/w/:ws/*", (c) => workspace(c)); app.all("/w/:ws", (c) => workspace(c));
+async function workspace(c: Context<App>) {
+  const ws = c.req.param("ws")!, db = c.env.DB, m = await db.prepare("SELECT role FROM members WHERE workspace_id = ? AND user_id = ?").bind(ws, c.var.user).first<{ role: string }>(); if (!m) return fail("not_found", 404);
+  const u = new URL(c.req.url), path = u.pathname.slice(`/api/w/${ws}`.length) + u.search, method = c.req.method, write = method !== "GET", body = write ? await json(c) : undefined;
+  if (write && (await limited(db, `write:${c.var.user}`, 120, 60))) fail("rate_limited", 429);
+  if (path === "/deletion" && method === "POST") {
+    const b = z.object({ confirm_name: z.string().max(120), cancel: z.boolean().default(false) }).safeParse(body); if (!b.success) return fail("validation", 422); if (m.role !== "owner") fail("role_required", 403);
+    const l = (await load(db, ws))!; if (!b.data.cancel && b.data.confirm_name !== l.state.workspace.name) fail("name_mismatch", 422); const at = b.data.cancel ? null : now();
+    await db.batch([db.prepare("UPDATE workspaces SET deletion_requested_at = ?, version = version + 1 WHERE id = ?").bind(at, ws), db.prepare("UPDATE entities SET data = json_set(data, '$.deletion_requested_at', ?) WHERE workspace_id = ? AND kind = 'workspace'").bind(at, ws)]); return c.json({ ok: true });
+  }
+  const members = (await db.prepare("SELECT m.user_id, m.role, u.display_name FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?").bind(ws).all()).results;
+  // Gemini is optional and capped per day across the whole beta; beyond the cap the labelled rule engine answers.
+  const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
+  const ai = c.env.GEMINI_API_KEY && callsAi && !(await limited(db, "gemini", Number(c.env.GEMINI_CALLS_PER_DAY ?? 200), 86400)) ? providerFor({ GEMINI_API_KEY: c.env.GEMINI_API_KEY, GEMINI_MODEL: c.env.GEMINI_MODEL, APP_ENV: "staging" } as ApiEnv, (i, o) => fetch(i, o)) : rulesProvider;
+  for (let i = 0; i < 4; i++) {
+    const l = await load(db, ws); if (!l) return fail("not_found", 404);
+    const r = await handleSandbox(l.state, method, path, body, { ai, userId: c.var.user, members });
+    if (!write || (await save(db, ws, l))) return c.json(path === "" && !write ? { ...r, role: m.role } : r);
+  }
+  return fail("conversation_changed");
+}
+export default { fetch: app.fetch } satisfies ExportedHandler<Env>;

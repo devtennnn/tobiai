@@ -1,6 +1,5 @@
 import { Hono } from "hono";
-import { AgentSettings, FaqInput, OrderAction, OrderInput, PlaygroundInput, ProductInput, nightsBetween, type PendingRequest } from "@tob/shared";
-import { z } from "zod";
+import { AgentSettings, FaqInput, OrderAction, OrderInput, PendingInput, PlaygroundInput, ProductInput, nightsBetween, type PendingRequest } from "@tob/shared";
 import { HttpError } from "../env.ts";
 import { body, found, limit, member, need, readLimited, uuidParam, type AppEnv } from "../http.ts";
 import { asUser, audit } from "../db.ts";
@@ -108,10 +107,9 @@ business.post("/w/:ws/orders/:id/action", member(), async (c) => {
   return c.json({ ok: true });
 });
 
-const Pending = z.object({ kind: z.enum(["order", "booking"]), stage: z.enum(["collecting", "awaiting_agreement"]), product_id: z.string().max(80).nullish(), quantity: z.number().int().min(1).max(1000).nullish(), check_in: z.iso.date().nullish(), check_out: z.iso.date().nullish(), party_size: z.number().int().min(1).max(500).nullish(), preferences: z.string().max(500).nullish(), total_minor: z.number().optional(), currency: z.enum(["USD", "KHR"]).optional() });
 /** Same engine as live. Nothing here can create a message, an order or a provider call. */
 business.post("/w/:ws/playground", member(), async (c) => {
-  await limit(c, "playground", 20, 60); const b = await body(c, PlaygroundInput), { ctx, ws } = c.var, p = Pending.safeParse(b.pending);
+  await limit(c, "playground", 20, 60); const b = await body(c, PlaygroundInput), { ctx, ws } = c.var, p = PendingInput.safeParse(b.pending);
   const res = await ctx.sql.begin((tx) => reserve(tx, ws, "playground", null)); if ("error" in res) throw new HttpError(409, res.error);
   try {
     const r = await answer(ctx, ws, "playground", { message: b.message, history: b.history, pending: p.success ? (p.data as PendingRequest) : null }); await settle(ctx.sql, { id: res.id });
