@@ -1,5 +1,5 @@
 import type { AiProvider, GenerateArgs, RequestSlots } from "./engine.ts";
-import { replyInKhmer } from "./engine.ts";
+import { confidentAnswer, replyInKhmer } from "./engine.ts";
 import { formatMoney } from "./money.ts";
 import type { ModelOutput } from "./schemas.ts";
 import { addDays, expandKhmerLatin, normalize, parseDates, similarity } from "./text.ts";
@@ -23,7 +23,7 @@ export const rulesProvider: AiProvider = {
     };
     const booking = /កក់|\bbook|reserve|ជាវ|\border\b|ទិញ|buy/.test(s);
     if (booking || (input.pending && (named || d.explicit || d.nights || d.party || /^\d{1,2}$/.test(s)))) return done({ intent: rooms.length ? "booking" : "order", request: slots() as ModelOutput["request"] });
-    const faq = facts.filter((f) => f.answer).sort((a, b) => b.score - a.score)[0];
+    const faq = confidentAnswer(facts, input.message);
     if (faq && faq.score >= 0.6) return done({ intent: "question", reply: faq.answer!, used_fact_ids: [faq.id] });
     if (d.bareDay || (d.explicit && /មាន|នៅ|have|free|avail/.test(s))) return done({ intent: "booking", reply: km
       ? d.explicit ? `${me}មិនអាចបញ្ជាក់បន្ទប់ភ្លាមៗបានទេ។ សូម${c}ប្រាប់ប្រភេទបន្ទប់ ចំនួនយប់ និងចំនួនភ្ញៀវ ដើម្បីឱ្យបុគ្គលិកពិនិត្យជូន?` : `ថ្ងៃទី ${d.bareDay} ខែណា ឆ្នាំណាដែរ${c}? សូមប្រាប់ចំនួនយប់ និងចំនួនភ្ញៀវផង ${me}នឹងឱ្យបុគ្គលិកពិនិត្យជូន។`

@@ -27,9 +27,21 @@ export async function handleSandbox(s: SandboxState, m: string, path: string, bo
   };
   const suggest = async (c: any) => {
     const seen = c.messages.filter((x: any) => !x.deleted_at && ["received", "accepted"].includes(x.status)).map((x: any): Turn => ({ role: x.direction === "in" ? "customer" : "agent", text: [x.body, x.transcript].filter(Boolean).join("\n") })), last = seen.pop(), h = seen.filter((x: Turn) => x.text); if (last?.role !== "customer") return fail("nothing_to_answer");
-    const r = await engine(last.text, h.slice(-10), c.pending); if (r.createRequest) { makeOrder(c, r); c.pending = null; }
+    // Group short fragments from the same customer turn, including transcribed voice.
+    // Never merge agreement with a pending request or mask an unreadable attachment.
+    const parts = [last.text];
+    if (c.real && last.text && !c.pending) {
+      const recent = c.messages.filter((x: any) => !x.deleted_at && ["received","accepted"].includes(x.status));
+      const end = Date.parse(recent.at(-1).created_at);
+      for (let j = recent.length - 2; j >= 0 && parts.length < 5; j--) {
+        const prev = recent[j], text = [prev.body, prev.transcript].filter(Boolean).join("\n");
+        if (prev.direction !== "in" || !text || end - Date.parse(prev.created_at) > 30000) break;
+        parts.unshift(text); h.pop();
+      }
+    }
+    const r = await engine(parts.join("\n"), h.slice(-10), c.pending); if (r.createRequest) { makeOrder(c, r); c.pending = null; }
     if (r.paymentReview) for (const x of s.orders) if (x.conversation_id === c.id && x.status === "requested" && x.payment_status === "unverified") x.payment_status = "review";
-    c.next = r.pending; c.suggestion = { id: id(), body: r.reply, facts: r.facts.map((f) => ({ id: f.id, text: f.text })), reason: r.reason ?? null, created_at: now() }; c.needs_staff = true; c.staff_reason = r.reason ?? "draft_ready";
+    c.next = r.pending; c.suggestion = { id: id(), body: r.reply, source: r.source, model_ms: r.usage?.latency_ms, facts: r.facts.map((f) => ({ id: f.id, text: f.text })), reason: r.reason ?? null, created_at: now() }; c.needs_staff = true; c.staff_reason = r.reason ?? "draft_ready";
   };
   const customerSays = async (c: any, b: string) => { add(c, { direction: "in", sender: "customer", status: "received", body: b }); c.last_inbound_at = now(); c.unread_count++; c.suggestion = null; if (c.handler === "ai" && s.agent.mode !== "manual") await suggest(c); else c.needs_staff = true; };
   const crud = <K extends "faqs" | "products">(k: K, schema: z.ZodType) => { const l = s[k] as any[]; if (m === "GET") return null; if (m === "DELETE") { const x = get(l, i); l.splice(l.indexOf(x), 1); return {}; } const b = parse(schema) as object; if (m === "PUT") { Object.assign(get(l, i), b); return { id: i }; } room(k, l.length); const x = { id: id(), ...b }; l.unshift(x); return x; };

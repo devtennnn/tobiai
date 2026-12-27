@@ -52,6 +52,7 @@ export async function sendOnce(db: D1Database, ws: string, id: string, raw: unkn
   const r = await mutate(db, ws, (s) => {
     const c = s.convs.find((x) => x.id === id) ?? fail("not_found", 404), dup = c.messages.find((x: any) => x.client_key === b.data.client_key); if (dup) return { dup, chat: "" };
     const why = blockedBy(c, conn); if (why) fail(why); if (s.convs.reduce((n, v) => n + v.messages.length, 0) >= 2000) fail("beta_limit");
+    if (b.data.suggestion_id && c.suggestion?.id !== b.data.suggestion_id) return fail("conversation_changed", 409);
     const sug = b.data.suggestion_id && c.suggestion?.id === b.data.suggestion_id ? c.suggestion : null; c.pending = sug ? (c.next && sug.body.trim() === b.data.body ? c.next : c.next ? { ...c.next, stage: "collecting" } : null) : c.pending;
     c.messages.push({ id: mid, seq: ++s.meta.seq, direction: "out", sender: "staff", body: b.data.body, attachments: [], status: "sending", dispatched_at: now(), error_code: null, client_key: b.data.client_key, created_at: now() }); c.last_message_at = now(); c.last_message_preview = b.data.body.slice(0, 140); c.suggestion = null; c.needs_staff = false; c.staff_reason = null; c.unread_count = 0; return { dup: null, chat: c.chat_id as string };
   });

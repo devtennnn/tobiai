@@ -17,12 +17,20 @@ interface GeminiResponse { candidates?: { content?: { parts?: { text?: string }[
 
 export async function geminiCall(env: Env, f: typeof fetch, system: string, contents: { role: "user" | "model"; parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] }[], structured: boolean): Promise<{ text: string; usage: Usage }> {
   const model = env.GEMINI_MODEL || DEFAULT_MODEL, started = Date.now();
+  // All attempts for a structured draft share one deadline. Voice uses its own budget.
+  const deadline = structured ? AbortSignal.timeout(12000) : null;
   const call = () => f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
+    method: "POST", signal: deadline ?? AbortSignal.timeout(20_000), headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 1500, ...(structured ? { responseMimeType: "application/json", responseJsonSchema: schema } : {}) } }),
   });
   let res = await call();
-  if ([429, 500, 503].includes(res.status)) { await new Promise((r) => setTimeout(r, 1200)); res = await call(); } // generating text again is harmless
+  if ([429, 500, 503].includes(res.status)) {
+    const retry = Number(res.headers.get("retry-after") ?? "1.2") * 1000;
+    if (Number.isFinite(retry) && retry >= 0 && retry <= 2000 && (!structured || Date.now() - started + retry < 8000)) {
+      await new Promise(r => setTimeout(r, retry));
+      res = await call();
+    }
+  }
   if (!res.ok) { // the reason, never the prompt or key
     const why = ((await res.json().catch(() => null)) as { error?: { status?: string; message?: string } } | null)?.error;
     console.warn(JSON.stringify({ event: "gemini_refused", http: res.status, status: why?.status ?? null, location_blocked: /location is not supported/i.test(why?.message ?? "") }));

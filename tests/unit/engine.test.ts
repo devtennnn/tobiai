@@ -103,3 +103,44 @@ describe("helpers", () => {
     expect(withinHours(h, "Asia/Phnom_Penh", new Date("2026-12-28T05:00:00Z"))).toBe(false);
   });
 });
+
+describe("draft relevance", () => {
+  it("answers a unique exact approved Khmer FAQ without a model call", async () => {
+    let calls = 0;
+    const r = await runEngine(base("មានចំណតឡានទេ?"), { name: "mock", async generate(){ calls++; throw Error(); } });
+    expect(calls).toBe(0); expect(r.reply).toBe(ICON_HOTEL.faqs[0]!.answer);
+  });
+  it("does not use an unrelated FAQ just because a broad keyword matched", async () => {
+    const input = base("Can I change my room?", { faqs: [{id:"rate",question:"What are the prices?",answer:"Rates vary.",keywords:["room"]}] });
+    expect((await runEngine(input,null)).action).toBe("handoff");
+  });
+  it("does not treat a greeting followed by an unanswered question as a greeting alone", async () => {
+    const result = await runEngine(base("សួស្តីបង\nមានអាងហែលទឹកទេ?"), model({...ok,intent:"greeting",reply:"សួស្តីបង!"}));
+    expect(result.action).toBe("handoff");
+  });
+  it("retains the previous Khmer-Latin turn when the customer adds details", async () => {
+    const history = [{role:"customer" as const,text:"bong jong kok bontub"}];
+    let turns: string[] = [];
+    await runEngine(base("2 nights", { history }), { name:"mock", async generate(a){ turns = a.turns.map(t=>t.text); return model(ok).generate(a); } });
+    expect(turns).toEqual(["bong jong kok bontub","2 nights"]);
+  });
+});
+
+describe("AI signal questions", () => {
+  const trade = { businessName: "AROMX TRADE", catalog: [], faqs: [] };
+  it("answers the actual question without repeating a guarantee or calling Gemini", async () => {
+    for (const q of ["បង feature ai singal របស់បងត្រូវ 100% អត់","AI Signal ត្រូវ ១០០ភាគរយទេ?", "bong ai signal trov 100% ot?", "AI Signal ត្រូវមួយរយភាគរយអត់"]) {
+      const r = await runEngine(base(q, trade), null);
+      expect(r.source, q).toBe("server"); expect(r.reply).toMatch(/^អត់ទេបង/); expect(r.reply).toContain("ខាតប្រាក់");
+    }
+    const r = await runEngine(base("ត្រូវ ១០០% អត់?", {...trade, history:[{role:"customer",text:"AI Signal"}]}),null);
+    expect(r.reply).toContain("អត់ទេបង");
+  });
+  it("does not invent a percentage or mix up payments and performance", async () => {
+    expect(validateReply("ត្រូវ ៩៨ ភាគរយ", [])).toBe("unverified_percentage");
+    expect((await ask("AI Signal ត្រូវប៉ុន្មានភាគរយ?",trade)).reply).not.toMatch(/\d/);
+    expect((await ask("AI Signal ត្រូវបង់មុន 100% អត់?",trade)).reply).not.toContain("ខាតប្រាក់");
+    expect((await ask("AI Signal ត្រូវ 100% អត់? ខ្ញុំផ្ទេរលុយហើយ", trade)).reason).toBe("payment");
+    expect((await ask("ត្រូវ 100% អត់?")).reply).not.toContain("AI Signal");
+  });
+});

@@ -11,7 +11,7 @@ export function LiveWs({ id, children }: { id: string; children: ReactNode }) {
   useEffect(() => {
     let live = false, timer: ReturnType<typeof setTimeout> | undefined; const bump = () => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); };
     if (D1) { // one-row check; data is refetched only after a real change
-      let last = 0; const look = () => { if (!document.hidden && navigator.onLine) call<{ version: number }>("GET", `/w/${id}/version`).then((r) => { if (last && r.version !== last) bump(); last = r.version; }).catch(() => {}); }; look(); const every = setInterval(look, 8000); document.addEventListener("visibilitychange", look);
+      let last: number | undefined, busy = false; const look = () => { if (document.hidden || !navigator.onLine || busy) return; busy = true; call<{ version: number }>("GET", `/w/${id}/version`).then((r) => { if (last !== undefined && r.version !== last) bump(); last = r.version; }).catch(() => {}).finally(() => { busy = false; }); }; look(); let tick = 0; const every = setInterval(() => { if (++tick % 4 === 0 || location.pathname.startsWith("/app/inbox")) look(); }, 2000); document.addEventListener("visibilitychange", look);
       return () => { clearInterval(every); clearTimeout(timer); document.removeEventListener("visibilitychange", look); };
     }
     const ch = import.meta.env.VITE_SUPABASE_URL ? supabase?.channel(`ws:${id}`, { config: { private: true } }).on("broadcast", { event: "changed" }, bump).subscribe((s) => { live = s === "SUBSCRIBED"; }) : undefined;
