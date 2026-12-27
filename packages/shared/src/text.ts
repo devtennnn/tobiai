@@ -6,11 +6,14 @@ export const isKhmer = (s: string) => /[\u1780-\u17ff]/.test(s);
 
 /** Common Khmer-Latin spellings mapped to Khmer so search and rules see one form. */
 const LATIN: [RegExp, string][] = [
+  // Longer phrases first: a later rule must not consume part of them.
+  [/\b(pte|phte|pter|phter|ver|wer|vay|bong?ve|bonve) ?(luy|loy|loi|lui|prak)\b/g, "ផ្ទេរលុយ"], [/\b(bong|bang|bung) (luy|loy|loi|lui|prak) (hz|hx|hery|haey|hery|ruoch|rouch|huy)\b/g, "បង់លុយហើយ"], [/\b(hz|hx|hery|haey|heuy|huy)\b/g, "ហើយ"],
+  [/\b(joh|jos|chos|choh) ?(tlai|thlai|tlay|thlay)\b/g, "ចុះថ្លៃ"], [/\b(ni?yeay|niyey|niyay|nyeay) (jea ?muoy|jmuy|jea ?muy|cheamuoy) (bok+olik|buk+alik|bokalik)\b/g, "និយាយជាមួយបុគ្គលិក"],
   [/\b(chomnot|jomnot|chamnot|chomnort|jomnort)( ?(lan|larn|laan))?\b/g, "ចំណតឡាន"], [/\b(parking|car park)\b/g, "ចំណតឡាន"],
   [/\b(man|ponman|bonman|ponmaan|bonmaan)\b/g, "ប៉ុន្មាន"], [/\b(tlai|thlai|tlay|thlay)\b/g, "តម្លៃ"],
   [/\b(bontub|bontob|bantup|bantob|bontup)\b/g, "បន្ទប់"], [/\b(kok|kork)\b/g, "កក់"], [/\b(thg|thngai|tngai|tgnai)\b/g, "ថ្ងៃ"],
   [/\b(yub|yob|yup)\b/g, "យប់"], [/\b(nv|nov|nw)\b/g, "នៅ"], [/\b(mean|mien|mian)\b/g, "មាន"], [/\b(ot|ort|te)\b\??/g, "ទេ"],
-  [/\b(luy|loy|loi)\b/g, "លុយ"], [/\b(pte|phte|ver|wer|tver) (luy|loy)\b/g, "ផ្ទេរលុយ"], [/\b(ah?kun|orkun|arkun)\b/g, "អរគុណ"], [/\b(jol|chol)\b/g, "ចូល"],
+  [/\b(luy|loy|loi)\b/g, "លុយ"], [/\b(ah?kun|orkun|arkun)\b/g, "អរគុណ"], [/\b(jol|chol)\b/g, "ចូល"],
 ];
 export function expandKhmerLatin(s: string): string {
   let out = normalize(s);
@@ -20,6 +23,8 @@ export function expandKhmerLatin(s: string): string {
 /** Khmer typed in Latin letters. English function words win, because "mean", "man" or "parking" occur in both. */
 export function isKhmerLatin(s: string): boolean {
   const n = normalize(s); if (isKhmer(n) || /\b(the|is|are|do|does|what|when|where|how|can|you|have|we|my|please|for|and|with|there|hi|hello)\b/.test(n)) return false;
+  // Everyday words that need no translation but show which language this is.
+  if (/\b(bong|oun|knhom|khnhom|khnom|nhom|sou?rsdey|sousdey|susdey|suosdey|jong|chong|niyeay|som|som ?tos|arkoun|orkun|akun|jea ?muoy|jmuy|bat|baat|jas|chas|nak|ey|avey|yang ?na|pel ?na|eang|laor|tver|jg|ng)\b/.test(n)) return true;
   return isKhmer(expandKhmerLatin(n.replace(/\b(parking|car park)\b/g, "")));
 }
 function grams(s: string): Set<string> {
