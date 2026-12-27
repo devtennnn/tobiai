@@ -17,10 +17,12 @@ interface GeminiResponse { candidates?: { content?: { parts?: { text?: string }[
 
 export async function geminiCall(env: Env, f: typeof fetch, system: string, contents: { role: "user" | "model"; parts: { text: string }[] }[], structured: boolean): Promise<{ text: string; usage: Usage }> {
   const model = env.GEMINI_MODEL || DEFAULT_MODEL, started = Date.now();
-  const res = await f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const call = () => f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY! },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.2, maxOutputTokens: 1500, ...(structured ? { responseMimeType: "application/json", responseJsonSchema: schema } : {}) } }),
   });
+  let res = await call();
+  if ([429, 500, 503].includes(res.status)) { await new Promise((r) => setTimeout(r, 1200)); res = await call(); } // generating text again is harmless
   if (!res.ok) throw new Error(`gemini_http_${res.status}`);
   const data = (await res.json()) as GeminiResponse;
   const input = data.usageMetadata?.promptTokenCount ?? 0, output = (data.usageMetadata?.candidatesTokenCount ?? 0) + (data.usageMetadata?.thoughtsTokenCount ?? 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceRequest, extractAmounts, guardReason, parseDates, retrieve, rulesProvider, runEngine, systemPrompt, validateReply, withinHours, type AiProvider, type EngineInput, type PendingRequest } from "@tob/shared";
+import { advanceRequest, extractAmounts, guardReason, parseDates, retrieve, replyInKhmer, rulesProvider, runEngine, systemPrompt, validateReply, withinHours, type AiProvider, type EngineInput, type PendingRequest } from "@tob/shared";
 import { ICON_HOTEL } from "@tob/shared/fixtures";
 
 const base = (message: string, over: Partial<EngineInput> = {}): EngineInput => ({ businessName: ICON_HOTEL.name, agent: ICON_HOTEL.agent, faqs: ICON_HOTEL.faqs, catalog: ICON_HOTEL.catalog, history: [], message, today: "2026-12-27", pending: null, ...over });
@@ -67,7 +67,8 @@ describe("live model habits", () => {
     const r = await runEngine(base("book deluxe 5/1 two nights"), model({ ...ok, intent: "booking", request: { kind: "booking", product_id: codeFor("book deluxe 5/1 two nights"), quantity: 0, check_in: "2027-01-05", check_out: "2027-01-07", party_size: 0, preferences: "" } })); expect(r.pending).toMatchObject({ product_id: ICON_HOTEL.catalog[1]!.id, check_out: "2027-01-07" }); expect(r.reply).toContain("guests");
   });
   it("asks for the month itself when the model gives up on a bare day", async () => { const r = await runEngine(base("thg 31 nv mean ot?"), model({ ...ok, reply: "?", needs_staff: true })); expect(r).toMatchObject({ action: "reply", source: "server" }); expect(r.reply).toMatch(/31 ខែណា ឆ្នាំណា/); expect(r.reply).not.toContain("ទំនេរ"); });
-  it("tells the model which language to use", () => { expect(systemPrompt(base("what time is check in?"), [])).toContain("ONLY in English"); expect(systemPrompt(base("mean jomnot ot"), [])).toContain("ONLY in Khmer"); });
+  it("tells the model which language to use", () => { expect(systemPrompt(base("what time is check in?"), [])).toContain("ONLY in English"); expect(systemPrompt(base("mean jomnot ot"), [])).toContain("ONLY in Khmer"); for (const q of ["Do you have parking?", "what do you mean?", "Hi, what time can I check in?"]) expect(replyInKhmer(base(q)), q).toBe(false); for (const q of ["thg 31 nv mean ot?", "bontub deluxe thlai man", "បាទ", "2"]) expect(replyInKhmer(base(q)), q).toBe(true); });
+  it("small talk does not need staff", async () => { expect((await runEngine(base("អរគុណបង"), model({ ...ok, intent: "other", reply: "មិនអីទេបង!" }))).action).toBe("reply"); expect((await runEngine(base("អរគុណបង"), model({ ...ok, intent: "other", reply: "បង់ $5 បង" }))).action).toBe("handoff"); });
   it("explains rejected drafts and still blocks a price cited to the wrong fact", async () => { const r = await runEngine(base("room price?"), model({ ...ok, intent: "price", reply: "Deluxe is $40", used_fact_ids: ["F99"] })); expect(r).toMatchObject({ action: "handoff", rejected: { why: "unverified_price" } }); });
   it("reads number words", () => { expect(parseDates("ពីរយប់ បីនាក់", "2026-12-27")).toMatchObject({ nights: 2, party: 3 }); expect(parseDates("ប្រាំពីរយប់", "2026-12-27").nights).toBe(7); });
 });

@@ -17,6 +17,11 @@ export function expandKhmerLatin(s: string): string {
   for (const [re, km] of LATIN) out = out.replace(re, km);
   return out;
 }
+/** Khmer typed in Latin letters. English function words win, because "mean", "man" or "parking" occur in both. */
+export function isKhmerLatin(s: string): boolean {
+  const n = normalize(s); if (isKhmer(n) || /\b(the|is|are|do|does|what|when|where|how|can|you|have|we|my|please|for|and|with|there|hi|hello)\b/.test(n)) return false;
+  return isKhmer(expandKhmerLatin(n.replace(/\b(parking|car park)\b/g, "")));
+}
 function grams(s: string): Set<string> {
   const out = new Set<string>();
   for (const part of s.split(/[^\p{L}\p{M}\p{N}]+/u)) {
