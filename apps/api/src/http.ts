@@ -33,7 +33,7 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 /** Checks membership on every request; a role removed a second ago stops working now. */
 export const member = (min: Role = "staff"): MiddlewareHandler<AppEnv> => async (c, next) => {
   const ws = c.req.param("ws") ?? ""; if (!z.uuid().safeParse(ws).success) throw new HttpError(404, "not_found");
-  const [m] = await c.var.ctx.sql<{ role: Role }[]>`select role from memberships where workspace_id = ${ws} and user_id = ${c.var.userId}`;
+  const [m] = await c.var.ctx.sql<{ role: Role }[]>`select role, now() from memberships where workspace_id = ${ws} and user_id = ${c.var.userId}`; // now() keeps Hyperdrive from ever caching this
   if (!m) throw new HttpError(404, "not_found"); // do not reveal that the workspace exists
   c.set("ws", ws); c.set("role", m.role); need(c, min);
   await next();
