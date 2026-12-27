@@ -6,7 +6,7 @@ import { randomToken, safeEqual, sha256 } from "../../api/src/crypto.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { getBusinessConnection, parseBusinessUpdate, telegramDisplayName, telegramSend, TELEGRAM_UPDATES, tg, type TgConnection, type TgUpdate } from "../../api/src/channels/telegram.ts";
 import { applyEvent, fail, log, mutate, now, sendOnce, type Live } from "./channel.ts";
-import { messengerStatus } from "./messenger.ts";
+import { inspect, messengerConfigured, messengerStatus } from "./messenger.ts";
 import { load } from "./store.ts";
 import type { App, Env } from "./index.ts";
 
@@ -133,8 +133,9 @@ async function send(e: Env, ws: string, id: string, raw: unknown): Promise<unkno
 
 /** Operator checks and webhook registration. Reports facts about the bot, never the token, secret or a foreign webhook address. */
 export async function ops(c: Context<App>): Promise<Response> {
-  const e = c.env, t = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "", b = z.object({ action: z.enum(["status", "register"]) }).safeParse(await c.req.json().catch(() => null)); if (!t || !b.success) return fail("not_found", 404);
+  const e = c.env, t = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "", b = z.object({ action: z.enum(["status", "register", "messenger"]) }).safeParse(await c.req.json().catch(() => null)); if (!t || !b.success) return fail("not_found", 404);
   const ok = await e.DB.prepare("UPDATE ops_tokens SET used_at = ? WHERE token_hash = ? AND action = ? AND used_at IS NULL AND expires_at > ? RETURNING action").bind(now(), await sha256(t), b.data.action, now()).first(); if (!ok) return fail("not_found", 404);
+  if (b.data.action === "messenger") return c.json(messengerConfigured(e) ? await inspect(e) : { state: "provider_not_configured" });
   const target = `${new URL(c.req.url).origin}/webhooks/telegram`, a = api(e), secret = e.TELEGRAM_WEBHOOK_SECRET ?? "";
   type Info = { url: string; pending_update_count: number; last_error_date?: number; last_error_message?: string; allowed_updates?: string[]; max_connections?: number };
   const info = async () => { const r = await tg<Info>(a, f, "getWebhookInfo"); if (!r.data.ok) return fail("telegram_error", 502); const i = r.data.result!, own = i.url === target; return { state: !i.url ? "none" : own ? "registered" : "foreign", url: own ? i.url : i.url ? "(another address, hidden)" : "", pending_update_count: i.pending_update_count, last_error: i.last_error_message ? { at: new Date((i.last_error_date ?? 0) * 1000).toISOString(), message: i.last_error_message } : null, allowed_updates: i.allowed_updates ?? null, max_connections: i.max_connections ?? null }; };

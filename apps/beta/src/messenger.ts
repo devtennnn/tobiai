@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { SandboxError } from "@tob/shared";
-import { safeEqual } from "../../api/src/crypto.ts";
+import { hex, hmac, safeEqual } from "../../api/src/crypto.ts";
 import { metaSend, parseWebhook, verifySignature, type MetaBody } from "../../api/src/channels/meta.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { applyEvent, fail, log, mutate, now, sendOnce, type Live } from "./channel.ts";
@@ -12,9 +12,28 @@ import type { App, Env } from "./index.ts";
 export interface Page { page_id: string; id: string; workspace_id: string; display_name: string; status: string; last_inbound_at: string | null; last_sync_at: string | null; last_error: string | null; created_at: string }
 export const messengerConfigured = (e: Env) => !!(e.META_VERIFY_TOKEN && e.META_APP_SECRET && /^[1-9]\d{0,24}$/.test(e.META_PAGE_ID ?? ""));
 const api = (e: Env) => ({ META_APP_ID: e.META_APP_ID, META_APP_SECRET: e.META_APP_SECRET, META_GRAPH_VERSION: e.META_GRAPH_VERSION || "v27.0" }) as ApiEnv, f: typeof fetch = (i, o) => fetch(i, o);
+/** Pasted secrets often carry a space or line break. */
+const pageToken = (e: Env) => (e.META_PAGE_ACCESS_TOKEN ?? "").trim();
 /** Bound to the configured Page only: changing META_PAGE_ID disconnects the old binding. */
 export const pageFor = (e: Env, ws: string) => e.DB.prepare("SELECT * FROM messenger_pages WHERE workspace_id = ? AND page_id = ?").bind(ws, e.META_PAGE_ID ?? "").first<Page>();
 export const pageLive = (e: Env, p: Page | null): Live | null => p && { id: p.id, active: p.status === "active", can_reply: true, send_ready: !!e.META_PAGE_ACCESS_TOKEN };
+
+type Graph = { id?: string; name?: string; data?: { permission?: string; status?: string }[]; error?: { code?: number; error_subcode?: number; type?: string } };
+async function graph(e: Env, path: string, proof: boolean) {
+  const token = pageToken(e), u = new URL(`https://graph.facebook.com/${api(e).META_GRAPH_VERSION}/${path}`); if (proof) u.searchParams.set("appsecret_proof", hex(await hmac(e.META_APP_SECRET!, token)));
+  const r = await f(u.toString(), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null); return r ? { status: r.status, d: (await r.json().catch(() => ({}))) as Graph } : null;
+}
+/** Asks Meta what this token is, and names the actual reason when it is refused. Never returns or logs the token. */
+export async function inspect(e: Env): Promise<{ state: string; name?: string; detail: object }> {
+  const t = e.META_PAGE_ACCESS_TOKEN ?? "", shape = { length: t.length, looks_like_token: /^EAA[A-Za-z0-9]+$/.test(t.trim()), stray_whitespace: t !== t.trim() };
+  const me = await graph(e, "me?fields=id", true), err = (x: typeof me) => x && x.d.error ? { http: x.status, code: x.d.error.code, subcode: x.d.error.error_subcode, type: x.d.error.type } : null; if (!me || me.status >= 500) return { state: "provider_unreachable", detail: { shape } };
+  if (me.d.error) {
+    const plain = await graph(e, "me?fields=id", false), secret = !!plain && !plain.d.error; // accepted without the proof: the app secret does not match the token's app
+    const state = secret ? "app_secret_mismatch" : !shape.looks_like_token ? "token_malformed" : me.d.error.code === 190 ? "token_expired" : [10, 200].includes(me.d.error.code ?? 0) ? "permission_missing" : "token_rejected"; log("messenger_token_refused", { state, ...err(me) }); return { state, detail: { shape, error: err(me), without_proof: secret ? "accepted" : err(plain) } };
+  }
+  if (me.d.id !== e.META_PAGE_ID) return { state: "wrong_page_token", detail: { shape, note: "valid token for another Page or for a person" } };
+  const name = await graph(e, "me?fields=name", true); return { state: "ok", ...(name?.d.name ? { name: name.d.name.slice(0, 200) } : {}), detail: { shape, name: err(name) ?? "ok" } };
+}
 
 export const messenger = new Hono<App>();
 messenger.use("*", async (c, next) => { c.header("Cache-Control", "no-store"); if (!messengerConfigured(c.env)) return c.text("Messenger disabled", 503); await next(); });
@@ -57,16 +76,14 @@ export async function messengerRoutes(e: Env, ws: string, role: string, method: 
   const conv = p.match(/^\/conversations\/([\w-]+)\/messages$/);
   if (conv && method === "POST") {
     const row = await db.prepare("SELECT json_extract(data, '$.provider') p, json_extract(data, '$.real') r FROM entities WHERE workspace_id = ? AND kind = 'conversation' AND id = ?").bind(ws, conv[1]).first<{ p: string; r: number }>(); if (!row?.r || row.p !== "messenger") return null;
-    const page = await pageFor(e, ws), r = await sendOnce(db, ws, conv[1]!, body, pageLive(e, page), (psid, t) => metaSend(api(e), f, page!.page_id, e.META_PAGE_ACCESS_TOKEN!, psid, t));
+    const page = await pageFor(e, ws), r = await sendOnce(db, ws, conv[1]!, body, pageLive(e, page), (psid, t) => metaSend(api(e), f, page!.page_id, pageToken(e), psid, t));
     if (r.result?.kind === "rejected" && r.result.connection) await db.prepare("UPDATE messenger_pages SET status = 'error', last_error = ? WHERE page_id = ?").bind(r.result.code, page!.page_id).run(); return { message: r.message };
   }
   const m = p.match(/^\/connections\/([\w-]+)(\/check)?$/); if (!m) return null; const page = await pageFor(e, ws); if (!page || page.id !== m[1]) return null; if (role !== "owner") fail("role_required", 403);
   if (m[2] && method === "POST") {
     if (!e.META_PAGE_ACCESS_TOKEN) return { ok: false, state: "messenger_receive_only" };
-    // The token must belong to exactly this Page.
-    const r = await f(`https://graph.facebook.com/${api(e).META_GRAPH_VERSION}/me?fields=id,name`, { headers: { authorization: `Bearer ${e.META_PAGE_ACCESS_TOKEN}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null); if (!r || r.status >= 500) return { ok: false, state: "provider_unreachable" };
-    const d = (await r.json().catch(() => ({}))) as { id?: string; name?: string }, ok = r.ok && d.id === page.page_id;
-    await db.prepare("UPDATE messenger_pages SET status = ?, last_error = ?, last_sync_at = CASE WHEN ? THEN ? ELSE last_sync_at END, display_name = coalesce(?, display_name) WHERE page_id = ?").bind(page.status === "disabled" ? "disabled" : ok ? "active" : "error", ok ? null : r.ok ? "wrong_page_token" : "token_expired", ok ? 1 : 0, now(), ok ? d.name?.slice(0, 200) ?? null : null, page.page_id).run(); return { ok, state: ok ? "ok" : r.ok ? "wrong_page_token" : "token_expired" };
+    const r = await inspect(e); if (r.state === "provider_unreachable") return { ok: false, state: r.state }; const ok = r.state === "ok";
+    await db.prepare("UPDATE messenger_pages SET status = ?, last_error = ?, last_sync_at = CASE WHEN ? THEN ? ELSE last_sync_at END, display_name = coalesce(?, display_name) WHERE page_id = ?").bind(page.status === "disabled" ? "disabled" : ok ? "active" : "error", ok ? null : r.state, ok ? 1 : 0, now(), ok ? r.name ?? null : null, page.page_id).run(); return { ok, state: r.state };
   }
   if (method === "PATCH") { const b = z.object({ enabled: z.boolean() }).strict().safeParse(body); if (!b.success) return fail("beta_unavailable", 403); if (page.status === "error") fail("reconnect_required"); await db.prepare("UPDATE messenger_pages SET status = ? WHERE page_id = ?").bind(b.data.enabled ? "active" : "disabled", page.page_id).run(); return { ok: true }; }
   if (method === "DELETE") { await db.batch([db.prepare("DELETE FROM messenger_pages WHERE page_id = ? AND workspace_id = ?").bind(page.page_id, ws), db.prepare("DELETE FROM messenger_claims WHERE workspace_id = ?").bind(ws)]); return { ok: true, remote: "ok" }; }
