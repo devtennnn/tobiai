@@ -5,9 +5,11 @@
   "compatibility_date": "2026-12-17",
   // Lets Cloudflare Workers Builds use its default "npx wrangler deploy" with apps/beta as the root directory.
   "build": { "command": "([ -x node_modules/.bin/vite ] || npm ci --no-audit --no-fund) && npm run -s build:d1", "cwd": "../.." },
+  // Variables set in the dashboard (TELEGRAM_BOT_USERNAME) survive a deploy. Secrets always do.
+  "keep_vars": true,
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true },
-  "assets": { "directory": "../web/dist-d1", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "assets": { "directory": "../web/dist-d1", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/webhooks/*"] },
   "d1_databases": [{ "binding": "DB", "database_name": "tob-ai-beta-db", "database_id": "b0561e90-7d55-4f89-81f8-5ed72bd0a6f1", "migrations_dir": "migrations" }]
 }

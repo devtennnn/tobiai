@@ -1,4 +1,4 @@
-/** Free beta: accounts and saved data on D1, simulated chats only. There is no code path to Facebook or Telegram here. */
+/** Free beta: accounts and saved data on D1, simulated chats, and Telegram Business. No Facebook code path. */
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
@@ -7,11 +7,13 @@ import { randomToken, safeEqual, sha256 } from "../../api/src/crypto.ts";
 import { providerFor } from "../../api/src/gemini.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { insertAll, load, save } from "./store.ts";
+import { blocked, connectionFor, ops, telegramRoutes, webhook } from "./telegram.ts";
 
-export interface Env { DB: D1Database; BETA_INVITE_CODE?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string }
-type App = { Bindings: Env; Variables: { user: string } };
+export interface Env { DB: D1Database; BETA_INVITE_CODE?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string }
+export type App = { Bindings: Env; Variables: { user: string } };
 const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, COOKIE = "__Host-tob_beta", now = () => new Date().toISOString();
-const app = new Hono<App>().basePath("/api");
+const root = new Hono<App>(), app = root.basePath("/api");
+root.post("/webhooks/telegram", webhook); // machine to machine: authenticated by the secret header, so no origin check
 
 async function limited(db: D1Database, key: string, max: number, seconds: number) {
   const w = Math.floor(Date.now() / 1000 / seconds), r = await db.prepare("INSERT INTO rate_limits(key, window, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window = ?2 THEN count + 1 ELSE 1 END, window = ?2 RETURNING count").bind(key, w).first<{ count: number }>();
@@ -31,11 +33,12 @@ function newKey() { const A = "ABCDEFGHJKMNPQRSTVWXYZ23456789", out: string[] = 
 const normal = (k: string) => k.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 app.use("*", async (c, next) => { if (c.req.method !== "GET" && c.req.header("origin") !== new URL(c.req.url).origin) fail("bad_origin", 403); await next(); c.header("cache-control", "no-store"); c.header("x-content-type-options", "nosniff"); });
-app.onError((e, c) => { if (e instanceof SandboxError) return c.json({ error: e.code, message: e.detail }, e.status as 409); console.error(JSON.stringify({ level: "error", event: "unhandled", name: e.name, message: /D1_|SQLITE/.test(e.message) ? e.message.slice(0, 120) : "" })); return c.json({ error: "internal" }, 500); });
-app.notFound((c) => c.json({ error: "not_found" }, 404));
+root.onError((e, c) => { if (e instanceof SandboxError) return c.json({ error: e.code, message: e.detail }, e.status as 409); console.error(JSON.stringify({ level: "error", event: "unhandled", name: e.name, message: /D1_|SQLITE/.test(e.message) ? e.message.slice(0, 120) : "" })); return c.json({ error: "internal" }, 500); });
+root.notFound((c) => c.json({ error: "not_found" }, 404));
 
 app.get("/health", async (c) => { await c.env.DB.prepare("SELECT count(*) FROM workspaces").first(); return c.json({ ok: true, database: "d1" }); });
 app.get("/public/config", (c) => c.json({ error: "not_found" }, 404)); // the page falls back to the draft plans
+app.post("/ops/telegram", ops);
 app.post("/auth/signup", async (c) => {
   if (await limited(c.env.DB, `signup:${await ipKey(c)}`, 10, 3600)) fail("rate_limited", 429);
   const b = await parse(c, z.object({ invite_code: z.string().max(100), name: z.string().trim().min(1).max(60) }));
@@ -75,14 +78,16 @@ async function workspace(c: Context<App>) {
     await db.batch([db.prepare("UPDATE workspaces SET deletion_requested_at = ?, version = version + 1 WHERE id = ?").bind(at, ws), db.prepare("UPDATE entities SET data = json_set(data, '$.deletion_requested_at', ?) WHERE workspace_id = ? AND kind = 'workspace'").bind(at, ws)]); return c.json({ ok: true });
   }
   const members = (await db.prepare("SELECT m.user_id, m.role, u.display_name FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?").bind(ws).all()).results;
+  const handled = await telegramRoutes(c.env, ws, c.var.user, m.role, method, path, body); if (handled !== null) return c.json(handled as object);
+  const conn = await connectionFor(db, ws);
   // Gemini is optional and capped per day across the whole beta; beyond the cap the labelled rule engine answers.
   const callsAi = write && /^\/(playground|conversations)/.test(path) && !/\/(read|takeover|resume|assign|notes|messages)$/.test(path);
   const ai = c.env.GEMINI_API_KEY && callsAi && !(await limited(db, "gemini", Number(c.env.GEMINI_CALLS_PER_DAY ?? 200), 86400)) ? providerFor({ GEMINI_API_KEY: c.env.GEMINI_API_KEY, GEMINI_MODEL: c.env.GEMINI_MODEL, APP_ENV: "staging" } as ApiEnv, (i, o) => fetch(i, o)) : rulesProvider;
   for (let i = 0; i < 4; i++) {
     const l = await load(db, ws); if (!l) return fail("not_found", 404);
-    const r = await handleSandbox(l.state, method, path, body, { ai, userId: c.var.user, members });
+    const r = await handleSandbox(l.state, method, path, body, { ai, userId: c.var.user, members, blocked: (x) => blocked(x, conn), connectionName: conn?.display_name });
     if (!write || (await save(db, ws, l))) return c.json(path === "" && !write ? { ...r, role: m.role } : r);
   }
   return fail("conversation_changed");
 }
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default { fetch: root.fetch } satisfies ExportedHandler<Env>;

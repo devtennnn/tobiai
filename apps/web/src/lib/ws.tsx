@@ -10,6 +10,10 @@ export function LiveWs({ id, children }: { id: string; children: ReactNode }) {
   const api = useCallback<Call>(async (m, p, b) => { const r = await call(m, `/w/${id}${p}`, b); if (D1 && m !== "GET" && !p.endsWith("/read")) setVersion((v) => v + 1); return r; }, [id]);
   useEffect(() => {
     let live = false, timer: ReturnType<typeof setTimeout> | undefined; const bump = () => { clearTimeout(timer); timer = setTimeout(() => setVersion((v) => v + 1), 250); };
+    if (D1) { // one-row check; data is refetched only after a real change
+      let last = 0; const look = () => { if (!document.hidden && navigator.onLine) call<{ version: number }>("GET", `/w/${id}/version`).then((r) => { if (last && r.version !== last) bump(); last = r.version; }).catch(() => {}); }; look(); const every = setInterval(look, 8000); document.addEventListener("visibilitychange", look);
+      return () => { clearInterval(every); clearTimeout(timer); document.removeEventListener("visibilitychange", look); };
+    }
     const ch = import.meta.env.VITE_SUPABASE_URL ? supabase?.channel(`ws:${id}`, { config: { private: true } }).on("broadcast", { event: "changed" }, bump).subscribe((s) => { live = s === "SUBSCRIBED"; }) : undefined;
     let n = 0; const poll = setInterval(() => { if (!D1 && !document.hidden && navigator.onLine && (!live || ++n % 10 === 0)) bump(); }, 6000), vis = () => { if (!document.hidden) bump(); };
     document.addEventListener("visibilitychange", vis); window.addEventListener("online", bump);
