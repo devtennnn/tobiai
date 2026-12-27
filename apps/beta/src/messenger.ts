@@ -26,13 +26,15 @@ async function graph(e: Env, path: string, proof: boolean) {
 /** Asks Meta what this token is, and names the actual reason when it is refused. Never returns or logs the token. */
 export async function inspect(e: Env): Promise<{ state: string; name?: string; detail: object }> {
   const t = e.META_PAGE_ACCESS_TOKEN ?? "", shape = { length: t.length, looks_like_token: /^EAA[A-Za-z0-9]+$/.test(t.trim()), stray_whitespace: t !== t.trim() };
-  const me = await graph(e, "me?fields=id", true), err = (x: typeof me) => x && x.d.error ? { http: x.status, code: x.d.error.code, subcode: x.d.error.error_subcode, type: x.d.error.type } : null; if (!me || me.status >= 500) return { state: "provider_unreachable", detail: { shape } };
-  if (me.d.error) {
-    const plain = await graph(e, "me?fields=id", false), secret = !!plain && !plain.d.error; // accepted without the proof: the app secret does not match the token's app
-    const state = secret ? "app_secret_mismatch" : !shape.looks_like_token ? "token_malformed" : me.d.error.code === 190 ? "token_expired" : [10, 200].includes(me.d.error.code ?? 0) ? "permission_missing" : "token_rejected"; log("messenger_token_refused", { state, ...err(me) }); return { state, detail: { shape, error: err(me), without_proof: secret ? "accepted" : err(plain) } };
+  // The Messenger profile needs only pages_messaging. Reading the Page itself would need pages_read_engagement, which this app does not ask for.
+  const path = `${e.META_PAGE_ID}/messenger_profile?fields=greeting`, err = (x: Awaited<ReturnType<typeof graph>>) => (x?.d.error ? { http: x.status, code: x.d.error.code, subcode: x.d.error.error_subcode, type: x.d.error.type } : null);
+  const own = await graph(e, path, true); if (!own || own.status >= 500) return { state: "provider_unreachable", detail: { shape } };
+  if (own.d.error) {
+    const [plain, any] = [await graph(e, path, false), await graph(e, "me/messenger_profile?fields=greeting", true)], code = own.d.error.code ?? 0;
+    const state = plain && !plain.d.error ? "app_secret_mismatch" : any && !any.d.error ? "wrong_page_token" : !shape.looks_like_token ? "token_malformed" : code === 190 ? "token_expired" : [10, 200, 230].includes(code) ? "permission_missing" : "token_rejected";
+    log("messenger_token_refused", { state, ...err(own) }); return { state, detail: { shape, error: err(own), without_proof: err(plain) ?? "accepted", as_me: err(any) ?? "accepted" } };
   }
-  if (me.d.id !== e.META_PAGE_ID) return { state: "wrong_page_token", detail: { shape, note: "valid token for another Page or for a person" } };
-  const name = await graph(e, "me?fields=name", true); return { state: "ok", ...(name?.d.name ? { name: name.d.name.slice(0, 200) } : {}), detail: { shape, name: err(name) ?? "ok" } };
+  const name = await graph(e, "me?fields=name", true); return { state: "ok", ...(name?.d.name ? { name: name.d.name.slice(0, 200) } : {}), detail: { shape, name: err(name) ?? "ok" } }; // the name is optional
 }
 
 export const messenger = new Hono<App>();
