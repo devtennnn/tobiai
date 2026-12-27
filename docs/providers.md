@@ -36,7 +36,7 @@ Checked **2026-12-27**. "Read" means the official page itself was read. "Search 
 | --- | --- | --- |
 | `gemini-3.1-flash-lite`, stable, $0.25 in / $1.50 out per million tokens; `gemini-3.5-flash-lite` is $0.30 / $2.50 | Default model and cost variables | Search only: [pricing](https://ai.google.dev/gemini-api/docs/pricing) |
 | `generateContent` is documented as "Legacy" beside a newer Interactions API | Used behind an adapter, so it can be swapped in one file | Search only: [structured output](https://ai.google.dev/gemini-api/docs/generate-content/structured-output) |
-| `responseMimeType` with `responseJsonSchema` | Used, and the server validates the output again | Search only |
+| `responseMimeType` with `responseJsonSchema` | Used, and the server validates the output again | Confirmed by live calls on 2026-12-27 |
 
 The Gemini documentation now redirects to `aistudio.google.com`, which this build session could not open. Run `npx tsx scripts/check-gemini.ts` with a real key: it proves model, schema and Khmer quality in one step.
 

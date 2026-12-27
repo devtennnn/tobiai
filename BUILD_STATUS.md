@@ -8,10 +8,10 @@ Branch `devtennnn/kind-hamilton-b56l7z`. No production deployment. No provider, 
 | Sign-up, email check, reset, roles, invitations | Implemented and locally tested against an Auth stand-in; not yet on real Supabase. No Google/Facebook sign-in |
 | Realtime inbox | Implemented; polling tested. Supabase Realtime path awaiting a real project |
 | Landing, demo, 12 workspace pages, onboarding, Khmer/English | Implemented and locally tested in Chromium. **Original UI not matched yet**: the zip was not supplied, the robot is a placeholder, old hash-link names are best guesses |
-| Free beta on Cloudflare D1 (`apps/beta`) | **Live and checked** at https://tob-ai-beta.limchilong-kh.workers.dev (2026-12-27): join, save, reload, draft, send in a simulated chat, sign in on a second device. Simulated customers and rule engine only |
+| Free beta on Cloudflare D1 (`apps/beta`) | **Live and checked** at https://tob-ai-beta.limchilong-kh.workers.dev (2026-12-27): join, save, reload, draft, send in a simulated chat, sign in on a second device. Simulated customers; replies by Gemini, with the rule engine after 200 calls a day |
 | Safari on iPhone and Mac | Not tested |
 | Knowledge, agent settings, Playground, guards | Implemented and locally tested with the rule engine |
-| Gemini replies and summaries | Implemented, tested with stubs; awaiting key |
+| Gemini replies | **Verified live** on the beta with `gemini-3.1-flash-lite` (2026-12-27): the five ICON HOTEL cases plus English, Khmer-Latin, negotiation and prompt-injection questions. Conversation summaries: tested with stubs only |
 | Messenger | Implemented and tested with signed fixtures; awaiting Meta app, then App Review for outside merchants |
 | Telegram Business | Implemented and tested with fixtures; awaiting a dedicated bot |
 | Products, photos, orders, bookings, analytics | Implemented and locally tested |

@@ -1,6 +1,6 @@
 # Operating cost
 
-**Measured:** nothing yet. No live provider has been called. Real usage appears in Billing and the `ai_calls` table.
+**Measured on the beta, 2026-12-27** (small fictional knowledge base): about 520 to 630 input and 55 to 200 output tokens per reply, 0.5 to 3 seconds. At the listed prices that is roughly $0.0002 to $0.0005 per reply; the beta key is meant to stay on Google's free tier. Real usage appears in Billing and the `ai_calls` table.
 
 **Assumption, not a quote:** `gemini-3.1-flash-lite` at $0.25 input and $1.50 output per million tokens (search result, 2026-12-27; confirm on the live page), 1,500 input and 120 output tokens per reply:
 
