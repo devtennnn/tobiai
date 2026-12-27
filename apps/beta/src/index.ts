@@ -95,7 +95,7 @@ async function workspace(c: Context<App>) {
   const ai = callsAi ? await aiFor(c.env, ws) : rulesProvider;
   for (let i = 0; i < 4; i++) {
     const l = await load(db, ws); if (!l) return fail("not_found", 404);
-    const r = await handleSandbox(l.state, method, path, body, { ai, userId: c.var.user, members, blocked: (x) => blockedBy(x, x.provider === "messenger" ? pageLive(c.env, page) : telegramLive(conn)), connectionName: (x) => (x.provider === "messenger" ? page?.display_name : conn?.display_name) });
+    const r = await handleSandbox(l.state, method, path, body, { ai: path === "/playground" && ai.name === rulesProvider.name ? null : ai, userId: c.var.user, members, blocked: (x) => blockedBy(x, x.provider === "messenger" ? pageLive(c.env, page) : telegramLive(conn)), connectionName: (x) => (x.provider === "messenger" ? page?.display_name : conn?.display_name) });
     if (!write || (await save(db, ws, l))) return c.json(path === "" && !write ? { ...r, role: m.role } : r);
   }
   return fail("conversation_changed");

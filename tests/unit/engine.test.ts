@@ -105,10 +105,10 @@ describe("helpers", () => {
 });
 
 describe("draft relevance", () => {
-  it("answers a unique exact approved Khmer FAQ without a model call", async () => {
+  it("tries the model even for exact FAQ matches before falling back", async () => {
     let calls = 0;
     const r = await runEngine(base("មានចំណតឡានទេ?"), { name: "mock", async generate(){ calls++; throw Error(); } });
-    expect(calls).toBe(0); expect(r.reply).toBe(ICON_HOTEL.faqs[0]!.answer);
+    expect(calls).toBe(1); expect(r.reply).toBe(ICON_HOTEL.faqs[0]!.answer);
   });
   it("does not use an unrelated FAQ just because a broad keyword matched", async () => {
     const input = base("Can I change my room?", { faqs: [{id:"rate",question:"What are the prices?",answer:"Rates vary.",keywords:["room"]}] });
@@ -126,21 +126,32 @@ describe("draft relevance", () => {
   });
 });
 
-describe("AI signal questions", () => {
-  const trade = { businessName: "AROMX TRADE", catalog: [], faqs: [] };
-  it("answers the actual question without repeating a guarantee or calling Gemini", async () => {
-    for (const q of ["បង feature ai singal របស់បងត្រូវ 100% អត់","AI Signal ត្រូវ ១០០ភាគរយទេ?", "bong ai signal trov 100% ot?", "AI Signal ត្រូវមួយរយភាគរយអត់"]) {
-      const r = await runEngine(base(q, trade), null);
-      expect(r.source, q).toBe("server"); expect(r.reply).toMatch(/^អត់ទេបង/); expect(r.reply).toContain("ខាតប្រាក់");
+describe("workspace knowledge", () => {
+  const message = "បង feature ai singal របស់បងត្រូវ 100% អត់";
+  const workspace = (value:string) => base(message, { businessName:"Store", faqs:[], catalog:[], agent:{...ICON_HOTEL.agent,business_facts:[{label:"AI Signal",value}]} });
+  it("routes the same novel wording to the model with only the current business evidence", async () => {
+    const answers = ["សញ្ញាអាចខុសបាន។","មុខងារនេះកំពុងសាកល្បង។"];
+    for (const value of answers) {
+      let prompt = "";
+      const result = await runEngine(workspace(value), {name:"mock",async generate(a){
+        prompt = a.system;
+        return model({...ok,reply:a.facts[0]?.answer,used_fact_ids:["F1"]}).generate(a);
+      }});
+      expect(prompt).toContain(value);
+      expect(prompt).not.toContain(answers.find(v=>v!==value)!);
+      expect(result).toMatchObject({source:"model",reply:value});
     }
-    const r = await runEngine(base("ត្រូវ ១០០% អត់?", {...trade, history:[{role:"customer",text:"AI Signal"}]}),null);
-    expect(r.reply).toContain("អត់ទេបង");
   });
-  it("does not invent a percentage or mix up payments and performance", async () => {
-    expect(validateReply("ត្រូវ ៩៨ ភាគរយ", [])).toBe("unverified_percentage");
-    expect((await ask("AI Signal ត្រូវប៉ុន្មានភាគរយ?",trade)).reply).not.toMatch(/\d/);
-    expect((await ask("AI Signal ត្រូវបង់មុន 100% អត់?",trade)).reply).not.toContain("ខាតប្រាក់");
-    expect((await ask("AI Signal ត្រូវ 100% អត់? ខ្ញុំផ្ទេរលុយហើយ", trade)).reason).toBe("payment");
-    expect((await ask("ត្រូវ 100% អត់?")).reply).not.toContain("AI Signal");
+  it("rejects unknown citations and respects uncertainty even on an exact FAQ", async () => {
+    expect((await runEngine(workspace("test"), model({...ok,used_fact_ids:["F1","F9"]}))).rejected?.why).toBe("unknown_fact");
+    expect((await runEngine(base("មានចំណតឡានទេ?"),model({...ok,needs_staff:true}))).action).toBe("handoff");
+  });
+  it("does not treat FAQ question premises as evidence", () => {
+    expect(validateReply("Yes 100%",[{id:"faq:x",kind:"faq",text:"100%? → No",answer:"No",score:1}])).toBe("unverified_percentage");
+  });
+  it("ranks a transposition in a late record ahead of irrelevant records", () => {
+    const input = workspace("test");
+    input.faqs = Array.from({length:150},(_,i)=>({id:String(i),question:"Other",answer:"detail ".repeat(40),keywords:[]}));
+    expect(retrieve(input)[0]?.kind).toBe("business");
   });
 });

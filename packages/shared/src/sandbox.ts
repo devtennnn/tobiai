@@ -19,7 +19,7 @@ export async function handleSandbox(s: SandboxState, m: string, path: string, bo
   const parse = <T extends z.ZodType>(schema: T): z.output<T> => { const r = schema.safeParse(body); if (!r.success) throw new SandboxError("validation", 422, `${r.error.issues[0]?.path.join(".")}: ${r.error.issues[0]?.message}`); return r.data; };
   const room = (k: keyof typeof LIMITS, n: number) => { if (n >= LIMITS[k]) fail("beta_limit"); };
   const add = (c: any, x: any) => { room("messages", s.convs.reduce((n, v) => n + v.messages.length, 0)); const msg = { id: id(), seq: ++s.meta.seq, direction: "out", sender: "staff", attachments: [], status: "accepted", error_code: null, created_at: now(), ...x }; c.messages.push(msg); c.last_message_at = msg.created_at; c.last_message_preview = msg.body.slice(0, 140); return msg; };
-  const engine = (message: string, history: Turn[], pending: PendingRequest | null) => runEngine({ businessName: s.workspace.name, agent: s.agent, faqs: s.faqs.filter((f) => f.approved), catalog: s.products.filter((p) => p.active && (p.stock ?? 1) > 0) as CatalogItem[], history, message, today, pending }, ai);
+  const engine = (message: string, history: Turn[], pending: PendingRequest | null, live = false) => runEngine({ businessName: s.workspace.name, agent: s.agent, faqs: s.faqs.filter((f) => f.approved), catalog: s.products.filter((p) => p.active && (p.stock ?? 1) > 0) as CatalogItem[], history, message, today, pending }, live && ai?.name === rulesProvider.name ? null : ai);
   const makeOrder = (c: any, r: EngineResult) => {
     const q = r.createRequest!, p = s.products.find((x) => x.id === q.product_id), key = JSON.stringify([c.id, q.product_id, q.check_in, q.check_out, q.quantity, q.party_size, today]);
     if (!p || s.orders.some((x) => x.dedupe === key)) return; room("orders", s.orders.length);
@@ -39,7 +39,7 @@ export async function handleSandbox(s: SandboxState, m: string, path: string, bo
         parts.unshift(text); h.pop();
       }
     }
-    const r = await engine(parts.join("\n"), h.slice(-10), c.pending); if (r.createRequest) { makeOrder(c, r); c.pending = null; }
+    const r = await engine(parts.join("\n"), h.slice(-10), c.pending, !!c.real); if (r.createRequest) { makeOrder(c, r); c.pending = null; }
     if (r.paymentReview) for (const x of s.orders) if (x.conversation_id === c.id && x.status === "requested" && x.payment_status === "unverified") x.payment_status = "review";
     c.next = r.pending; c.suggestion = { id: id(), body: r.reply, source: r.source, model_ms: r.usage?.latency_ms, facts: r.facts.map((f) => ({ id: f.id, text: f.text })), reason: r.reason ?? null, created_at: now() }; c.needs_staff = true; c.staff_reason = r.reason ?? "draft_ready";
   };

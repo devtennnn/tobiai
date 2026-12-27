@@ -32,7 +32,7 @@ export async function autoDraft(e: Env, ws: string, conversation: { connection_i
       ai = { name: "deferred", generate: (a) => {
         const key = JSON.stringify([a.turns,a.system]);
         if (key !== context) { first = undefined; context = key; }
-        return first ??= aiFor(e, ws).then(real => real.generate(a));
+        return first ??= aiFor(e, ws).then(real => { if (real.name === rulesProvider.name) throw Error("ai_unavailable"); return real.generate(a); });
       }};
     } // one paid call, even if saving has to be retried
     try { await handleSandbox(l.state, "POST", `/conversations/${c.id}/suggest`, undefined, { ai, userId: "", members: [] }); } catch (x) { if (x instanceof SandboxError) return; throw x; }
