@@ -23,6 +23,7 @@
     "test:integration": "vitest run tests/integration",
     "test:e2e": "tsx tests/e2e/run.ts",
     "build": "npm -w apps/web run build && npm -w apps/api run build",
+    "build:beta": "node scripts/build-beta.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "preflight": "tsx scripts/preflight.ts"
   },

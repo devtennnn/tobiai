@@ -47,3 +47,7 @@ Without `GEMINI_API_KEY` in `.env.local`, local replies come from a labelled rul
 `webhook → verify signature → find tenant → receipt + outbox (one transaction) → 200 → job → inbox → AI job (revision N) → checks → dispatch (row lock, revision N?) → provider → result`
 
 `apps/api/src/dispatch.ts` is the only code that sends to customers. Takeover and dispatch lock the same conversation row, so one always happens fully before the other. A message found in `sending` is never sent again; it becomes `unknown` for a person to resolve.
+
+## Free beta, no server
+
+`npm run build:beta` writes `dist/tob-ai-beta.html`: the landing page and full demo in one file, with fictional data, no account and no network calls. Changes made in it disappear on reload.

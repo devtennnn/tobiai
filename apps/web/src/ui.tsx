@@ -27,6 +27,15 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   const ref = useRef<HTMLDialogElement>(null), { t } = useI18n(); useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
   return <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} aria-label={title}><div className="row between" style={{ marginBottom: 12, flexWrap: "nowrap" }}><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label={t("បិទ", "Close")}><Icon n="x" /></button></div>{children}</dialog>;
 }
+/** In-app confirmation. Native confirm() is blocked in some in-app browsers and embedded pages. */
+export function ask(message: string): Promise<boolean> {
+  return new Promise((done) => {
+    const km = document.documentElement.lang !== "en", d = document.createElement("dialog"), p = document.createElement("p"), row = document.createElement("div"); d.setAttribute("aria-label", message); p.textContent = message; row.className = "row"; row.style.marginTop = "16px";
+    const end = (v: boolean) => { d.close(); d.remove(); done(v); };
+    for (const [label, cls, v] of [[km ? "បាទ/ចាស បន្ត" : "Yes, continue", "btn", true], [km ? "ទេ" : "No", "btn ghost", false]] as const) { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; b.onclick = () => end(v); row.append(b); }
+    d.append(p, row); d.oncancel = (e) => { e.preventDefault(); end(false); }; document.body.append(d); d.showModal();
+  });
+}
 export const submit = (f: (d: FormData) => void) => (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); f(new FormData(e.currentTarget)); };
 export const str = (d: FormData, k: string) => String(d.get(k) ?? "").trim();
 export const useWhen = () => { const { lang } = useI18n(); return (v: string | null | undefined, full = true) => { if (!v) return "–"; return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Phnom_Penh", hour: "2-digit", minute: "2-digit", ...(full && { day: "2-digit", month: lang === "km" ? "2-digit" : "short", ...(v.slice(0, 4) !== String(new Date().getFullYear()) && { year: "numeric" }) }) }).format(new Date(v)); }; };

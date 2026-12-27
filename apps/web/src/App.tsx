@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { I18n, useCode, useI18n } from "./lib/i18n.tsx";
 import { Session, useSession } from "./lib/session.tsx";
 import { DemoWs, LiveWs, useWs } from "./lib/ws.tsx";
@@ -41,4 +41,6 @@ function Live() {
   if (!w.onboarding.done && l.pathname === "/app" && w.role !== "staff") return <Navigate to="/app/onboarding" replace />;
   return <LiveWs key={w.id} id={w.id}><Shell /></LiveWs>;
 }
-export const App = () => <I18n><Session><BrowserRouter><HashLinks /><Offline /><Routes><Route path="/" element={<Landing />} /><Route path="/features" element={<Navigate to="/#features" replace />} /><Route path="/pricing" element={<Navigate to="/#pricing" replace />} />{(["privacy", "terms", "data-deletion", "support"] as const).map((k) => <Route key={k} path={`/${k}`} element={<Legal kind={k} />} />)}{(["login", "signup", "forgot", "reset"] as const).map((m) => <Route key={m} path={`/${m}`} element={<Auth key={m} mode={m} />} />)}<Route path="/invite/:token" element={<Invite />} /><Route path="/platform" element={<Platform />} /><Route path="/demo/*" element={<DemoWs><Shell /></DemoWs>} /><Route path="/app/*" element={<Live />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></BrowserRouter></Session></I18n>;
+// The shareable beta is one file without a server, so it keeps its route in memory.
+const Router = import.meta.env.MODE === "beta" ? MemoryRouter : BrowserRouter;
+export const App = () => <I18n><Session><Router><HashLinks /><Offline /><Routes><Route path="/" element={<Landing />} /><Route path="/features" element={<Navigate to="/#features" replace />} /><Route path="/pricing" element={<Navigate to="/#pricing" replace />} />{(["privacy", "terms", "data-deletion", "support"] as const).map((k) => <Route key={k} path={`/${k}`} element={<Legal kind={k} />} />)}{(["login", "signup", "forgot", "reset"] as const).map((m) => <Route key={m} path={`/${m}`} element={<Auth key={m} mode={m} />} />)}<Route path="/invite/:token" element={<Invite />} /><Route path="/platform" element={<Platform />} /><Route path="/demo/*" element={<DemoWs><Shell /></DemoWs>} /><Route path="/app/*" element={<Live />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></Router></Session></I18n>;
