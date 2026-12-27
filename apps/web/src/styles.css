@@ -250,3 +250,11 @@ li:nth-child(3n) .avatar,.conv:nth-child(3n+1) .avatar{background:#ffe2d4;color:
 .convs .tabs{min-width:0;gap:1px}
 .convs .tab{font-size:12px;padding-inline:4px}
 @media(max-width:360px){.convs .tab{font-size:11px}}
+.thread .head .grow>b,.thread .head .grow>.small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1180px){
+.thread .head{padding:9px 5px;gap:6px}
+.thread .head .btn{padding-inline:10px;min-height:42px;font-size:14px}
+.thread .head .avatar{width:33px;height:33px;margin-right:4px}
+.thread .head .small{font-size:12px}
+}
+@media(max-width:365px){.thread .head .avatar{display:none}}
