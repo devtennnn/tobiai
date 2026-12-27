@@ -37,7 +37,7 @@ async function demo() {
   await say("កក់ឱ្យខ្ញុំមួយបន្ទប់"); await send(); await say("Deluxe ថ្ងៃទី 5 មករា 2 យប់ 2 នាក់"); ok((await p.locator(".suggest textarea").inputValue()).includes("$80"), "demo booking summary"); await send(); await say("យល់ព្រម"); await send();
   await p.locator(".side a.nav", { hasText: "ការកម្ម៉ង់" }).click(); await p.locator(".card", { hasText: "$80" }).waitFor(); ok((await p.locator(".list .card").count()) === 1, "demo creates exactly one request"); await p.getByRole("button", { name: "បញ្ជាក់", exact: true }).click(); await p.locator("dialog input[type=checkbox]").check(); await p.locator("dialog button.btn").click(); await p.locator(".pill.good", { hasText: "បានបញ្ជាក់" }).waitFor();
   await p.goto(`${WEB}/#pricing`); ok(new URL(p.url()).pathname === "/", "#pricing stays on landing"); await p.getByRole("button", { name: "Switch to English" }).click(); await p.getByRole("heading", { name: "Pricing" }).waitFor(); await p.reload(); ok((await p.locator("html").getAttribute("lang")) === "en", "language persists");
-  await p.keyboard.press("Tab"); ok(await p.evaluate(() => document.activeElement?.classList.contains("skip")), "skip link is first");
+  await p.goto(`${WEB}/login`); await p.goto(`${WEB}/`); await p.locator("h1").waitFor(); await p.keyboard.press("Tab"); ok(await p.evaluate(() => document.activeElement?.classList.contains("skip")), "skip link is first");
 }
 async function live() {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }), p = await ctx.newPage(); watch(p, "live"); const email = "owner@example.test", mail = async (t: string) => ((await (await fetch("http://localhost:54321/dev/mail")).json()) as any[]).find((m) => m.type === t)!.url;
