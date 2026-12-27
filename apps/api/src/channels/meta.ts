@@ -8,7 +8,7 @@ export const META_FIELDS = ["messages", "messaging_postbacks", "message_echoes",
 export const metaConfigured = (e: Env) => !!(e.META_APP_ID && e.META_APP_SECRET && e.META_VERIFY_TOKEN && e.META_GRAPH_VERSION);
 const graph = (e: Env, path: string) => `https://graph.facebook.com/${e.META_GRAPH_VERSION}/${path}`;
 
-export async function verifySignature(e: Env, raw: Uint8Array, header: string | undefined): Promise<boolean> {
+export async function verifySignature(e: Pick<Env, "META_APP_SECRET">, raw: Uint8Array, header: string | undefined): Promise<boolean> {
   if (!header?.startsWith("sha256=") || !e.META_APP_SECRET) return false;
   return safeEqual(header.slice(7), hex(await hmac(e.META_APP_SECRET, raw)));
 }

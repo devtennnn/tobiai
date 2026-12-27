@@ -1,4 +1,4 @@
-/** Free beta: accounts and saved data on D1, simulated chats, and Telegram Business. No Facebook code path. */
+/** Free beta: accounts and saved data on D1, simulated chats, and Telegram Business. Receive-only Messenger pilot. */
 import { Hono, type Context } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
@@ -7,13 +7,15 @@ import { randomToken, safeEqual, sha256 } from "../../api/src/crypto.ts";
 import { providerFor } from "../../api/src/gemini.ts";
 import type { Env as ApiEnv } from "../../api/src/env.ts";
 import { insertAll, load, save } from "./store.ts";
+import { messengerPilot } from "./messenger.ts";
 import { blocked, connectionFor, ops, telegramRoutes, webhook } from "./telegram.ts";
 
-export interface Env { DB: D1Database; BETA_INVITE_CODE?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string }
+export interface Env { DB: D1Database; BETA_INVITE_CODE?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string }
 export type App = { Bindings: Env; Variables: { user: string } };
 const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, COOKIE = "__Host-tob_beta", now = () => new Date().toISOString();
 const root = new Hono<App>(), app = root.basePath("/api");
 root.post("/webhooks/telegram", webhook); // machine to machine: authenticated by the secret header, so no origin check
+root.route("/webhooks/meta", messengerPilot);
 
 async function limited(db: D1Database, key: string, max: number, seconds: number) {
   const w = Math.floor(Date.now() / 1000 / seconds), r = await db.prepare("INSERT INTO rate_limits(key, window, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = CASE WHEN window = ?2 THEN count + 1 ELSE 1 END, window = ?2 RETURNING count").bind(key, w).first<{ count: number }>();
