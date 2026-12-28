@@ -29,6 +29,11 @@ async function api() {
 async function ui() {
   const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }), p = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); p.setDefaultTimeout(10_000); p.on("pageerror", (e) => ok(false, `page error ${e.message}`)); p.on("console", (m) => m.type() === "error" && !/status of 4/.test(m.text()) && ok(false, `console ${m.text().slice(0, 700).replaceAll("\n", " ")}`));
   try {
+    await p.route("**/api/auth/facebook", route=>route.fulfill({json:{enabled:true}}));
+    await p.goto(`${B}/login`);
+    await p.getByRole("button",{name:"ចូលដោយ Facebook"}).waitFor();
+    ok(await p.getByRole("button",{name:"ចូលដោយ Facebook"}).isVisible(),"Facebook login is available beside the key");
+    await p.unroute("**/api/auth/facebook");
     await p.goto(`${B}/signup`); await p.getByLabel("ឈ្មោះ").fill("សាក"); ok(await p.locator("form input").count() === 1, "only a name is required"); await p.getByRole("button", { name: "បង្កើតគណនី" }).click(); await p.getByText("រក្សាទុកសោរបស់អ្នក").waitFor(); await p.screenshot({ path: join(OUT, "d1-key.png") }); await p.getByRole("button", { name: /ខ្ញុំរក្សាទុកហើយ/ }).click();
     await p.getByLabel("ឈ្មោះអាជីវកម្ម").fill("សណ្ឋាគារសាក"); await p.getByRole("button", { name: "បង្កើត និងបន្ត" }).click(); await p.getByText("2. បុគ្គលិកលក្ខណៈ AI").waitFor(); for (const step of ["3.", "4.", "5.", "6."]) { await p.getByRole("button", { name: "បន្ត", exact: true }).click(); await p.locator("h2", { hasText: step }).waitFor(); }
     ok(await p.getByRole("button",{name:"បើកការឆ្លើយស្វ័យប្រវត្តិ"}).count() === 0, "no unavailable mode at onboarding");
@@ -50,6 +55,14 @@ async function ui() {
     ok(await conflicts.count() === 2, "both conflicting approvals are marked");
     await p.goto(`${B}/app/connections`); await p.getByText("ជំហាន 2៖ ពិនិត្យសិទ្ធិ Page").waitFor(); ok(await p.getByRole("button", { name: "ទៅជំហាន 1" }).count() === 1, "the Page check asks for a linked account first"); await p.getByRole("button", { name: "ទៅជំហាន 1" }).click(); await p.getByText("ជំហាន 1៖ ចូល TOB AI ដោយ Facebook").waitFor(); ok(await p.getByRole("button", { name: "ភ្ជាប់ Facebook ទៅគណនីនេះ" }).count() === 0, "no Facebook button before it is set up");
     for (const r of ["", "inbox", "customers", "products", "orders", "agent", "knowledge", "playground", "analytics", "connections", "billing", "settings"]) { await p.goto(`${B}/app/${r}`); await p.locator(".page, .inbox").waitFor(); await p.waitForLoadState("networkidle"); await p.locator(".skeleton").first().waitFor({state:"hidden"}); ok(!(await p.locator("[role=alert], .skeleton").count()), `/app/${r} loads`); ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `/app/${r} fits`); }
+    await p.route("**/api/me/facebook",route=>route.fulfill({json:{enabled:true,linked:{name:"Test owner",linked_at:new Date().toISOString()}}}));
+    await p.route("**/api/w/*/facebook/pages",route=>route.fulfill({json:{checked_at:new Date().toISOString(),connected_listed:true,pages:[
+      {name:"Sample Page",id:"124",tasks:["MESSAGING"],connected:true,scopes:["pages_messaging","pages_manage_metadata"],missing:{read:[],reply:[]},now:{receiving:null,replying:null,webhook_fields:null}}
+    ]}}));
+    await p.goto(`${B}/app/connections`);
+    await p.getByText("Page ID · 124").waitFor();
+    ok(await p.getByText("មិនទាន់ផ្ទៀងផ្ទាត់",{exact:true}).count()===2,"inconclusive checks stay unverified");
+    ok(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),"Facebook report fits mobile");
   } catch (e) { await p.screenshot({ path: join(OUT, "d1-fail.png") }); ok(false, `ui: ${(e as Error).message.slice(0, 300)}`); } await b.close();
 }
 if (up) { await ui(); await api().catch((e) => ok(false, `api: ${e.message}`)); }

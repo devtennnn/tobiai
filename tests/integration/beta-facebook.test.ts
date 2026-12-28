@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import worker, { type Env } from "../../apps/beta/src/index.ts";
 const B = "https://tob-ai-beta.example", APP = "1234567890", TOKEN = "USER-TOKEN-NOT-REAL"; let env: Env, stop: () => Promise<void>, ip = 0; const calls: { method: string; url: string }[] = [];
-let me = { id: "501", name: "Dara" }, tasks: Record<string, string[] | undefined> = {}, granted: string[] = [], granular: { scope: string; target_ids?: string[] }[] = [], fields = ["messages"], exchangeOk = true;
+let me = { id: "501", name: "Dara" }, tasks: Record<string, string[] | undefined> = {}, granted: string[] = [], granular: { scope: string; target_ids?: string[] }[] = [], fields = ["messages"], uncertain = false, exchangeOk = true;
 beforeAll(async () => {
   const p = await getPlatformProxy<Env>({ configPath: "apps/beta/wrangler.jsonc", persist: false }); stop = p.dispose; env = { DB: p.env.DB, META_PAGE_ID: "123", META_VERIFY_TOKEN: "v", META_APP_SECRET: "fixture", META_APP_ID: APP, FACEBOOK_LOGIN: "on" };
   for (const f of readdirSync("apps/beta/migrations").sort()) await env.DB.batch(readFileSync(`apps/beta/migrations/${f}`, "utf8").replace(/^--.*$/gm, "").split(/;\s*$/m).map((x) => x.trim()).filter(Boolean).map((x) => env.DB.prepare(x)));
@@ -13,6 +13,8 @@ beforeAll(async () => {
     if (path === "oauth/access_token") { expect(String(init.body)).toContain("client_secret=fixture"); return exchangeOk ? Response.json({ access_token: TOKEN }) : Response.json({ error: { code: 100 } }, { status: 400 }); }
     if (path === "me") return Response.json(me); if (path === "me/permissions") return Response.json({ data: [...granted.map((permission) => ({ permission, status: "granted" })), { permission: "public_profile", status: "granted" }] });
     if (path === "debug_token") return Response.json({ data: { app_id: APP, is_valid: true, granular_scopes: granular } }); if (path === "me/accounts") return Response.json({ data: Object.entries(tasks).map(([id, t]) => ({ id, name: `Page ${id}`, tasks: t })) });
+    if (path==="123/messenger_profile") return uncertain ? Response.json({error:{code:2}},{status:503}) : Response.json({data:[]});
+    if (path==="123/subscribed_apps" && uncertain) return Response.json({data:[{id:APP}]});
     if (path === "123/subscribed_apps") return Response.json({ data: [{ id: APP, subscribed_fields: fields }] }); if (path === "app") return Response.json({ id: "9876543210" }); throw new Error(`unexpected ${path}`);
   });
 }, 60_000);
@@ -48,11 +50,15 @@ it("refuses replay, another browser, cancellation, failures and account takeover
 });
 it("the Page check separates your role from TOB AI's reach and changes nothing", async () => {
   await env.DB.prepare("INSERT INTO messenger_pages(page_id, id, workspace_id, display_name, status, last_inbound_at, created_at) VALUES ('123','c1',?,'Shop','active','2026-12-27T08:00:00.000Z','2026-12-27T00:00:00.000Z')").bind(a.ws).run(); env.META_PAGE_ACCESS_TOKEN = "SERVER-TOKEN-NOT-REAL"; const before = JSON.stringify(await env.DB.prepare("SELECT * FROM messenger_pages").all().then((r) => r.results));
-  const ALL = ["MANAGE", "MESSAGING", "MODERATE"]; tasks = { "123": ALL, "124": ALL, "125": ["ANALYZE"], "126": undefined, "127": ALL }; granted = ["pages_show_list", "pages_manage_metadata", "pages_messaging"]; granular = [{ scope: "pages_messaging", target_ids: ["123", "124", "125", "126", "999"] }];
+  const ALL = ["MANAGE", "MESSAGING", "MODERATE"]; tasks = { "123": ALL, "124": ALL.map(t=>"PROFILE_PLUS_"+t), "125": ["ANALYZE"], "126": undefined, "127": ALL }; granted = ["pages_show_list", "pages_manage_metadata", "pages_messaging"]; granular = [{ scope: "pages_messaging", target_ids: ["123", "124", "125", "126", "999"] }];
   const { url } = (await a.w("POST", "/facebook/pages/start")).j; expect(new URL(url).searchParams.get("scope")).toBe(granted.join(",")); expect((await a.back(url)).to).toBe("/app/connections?fb=checked#fb"); const r = (await a.w("GET", "/facebook/pages")).j, p = Object.fromEntries(r.pages.map((x: any) => [x.id, x]));
-  expect(p["123"]).toMatchObject({ connected: true, missing: { read: [], reply: [] }, now: { receiving: true, replying: true } }); expect(p["124"]).toMatchObject({ connected: false, now: null, missing: { read: [], reply: [] } }); expect(p["125"].missing).toEqual({ read: ["MESSAGING", "MODERATE"], reply: ["MESSAGING"] }); expect(p["126"].missing.reply).toEqual(["TASKS_UNKNOWN"]); expect(p["127"].missing.reply).toEqual(["pages_messaging"]); expect(r.hidden).toBe(1);
+  expect(p["123"]).toMatchObject({ connected: true, missing: { read: [], reply: [] }, now: { receiving: true, replying: true } }); expect(p["124"]).toMatchObject({ tasks:ALL, connected: false, now: null, missing: { read: [], reply: [] } }); expect(p["125"].missing).toEqual({ read: ["MESSAGING", "MODERATE"], reply: ["MESSAGING"] }); expect(p["126"].missing.reply).toEqual(["TASKS_UNKNOWN"]); expect(p["127"].missing.reply).toEqual(["pages_messaging"]); expect(r.hidden).toBe(1);
   expect(JSON.stringify(await env.DB.prepare("SELECT * FROM messenger_pages").all().then((x) => x.results))).toBe(before); expect(calls.filter((x) => x.method !== "GET").map((x) => new URL(x.url).pathname)).toEqual(["/v27.0/oauth/access_token"]); expect(calls.some((x) => /messages|conversations|access_token,/.test(x.url))).toBe(false);
   fields = ["feed"]; await a.back((await a.w("POST", "/facebook/pages/start")).j.url); expect((await a.w("GET", "/facebook/pages")).j.pages[0].now.receiving).toBe(false); fields = ["messages"];
+  uncertain=true;
+  await a.back((await a.w("POST","/facebook/pages/start")).j.url);
+  expect((await a.w("GET","/facebook/pages")).j.pages[0].now).toMatchObject({receiving:null,replying:null});
+  uncertain=false;
   const dump = JSON.stringify(await Promise.all(["facebook_states", "facebook_page_checks", "facebook_identities"].map((t) => env.DB.prepare(`SELECT * FROM ${t}`).all().then((x) => x.results)))); expect(dump).not.toContain("NOT-REAL");
 });
 it("the Page check needs the owner, a linked account and the same Facebook person", async () => {
@@ -66,3 +72,10 @@ it("removal by Meta or by the person keeps the account and the Page", async () =
   me = { id: "501", name: "Dara" }; await a.back((await a.api("POST", "/me/facebook/start")).j.url); expect((await a.api("DELETE", "/me/facebook")).s).toBe(200); expect((await a.api("GET", "/me/facebook")).j.linked).toBeNull(); expect(await count("messenger_pages")).toBe(1);
 });
 it("finds the App ID from the Page token when it is not configured", async () => { env.META_APP_ID = undefined; const b = browser(); expect(new URL((await b.api("POST", "/auth/facebook/start")).j.url).searchParams.get("client_id")).toBe("9876543210"); env.META_APP_ID = APP; });
+
+it("rejects an account link after sign-out",async()=>{
+  const u=await person("LogoutTest");
+  const url=(await u.api("POST","/me/facebook/start")).j.url;
+  await u.api("POST","/auth/logout");
+  expect((await u.back(url)).to).toContain("fb_state");
+});

@@ -13,7 +13,7 @@ import { fail, log, now } from "./channel.ts";
 import { limited } from "./draft.ts";
 import type { App, Env } from "./index.ts";
 import { graph, pageFor } from "./messenger.ts";
-import { ipKey, newKey, normal, parse, signIn } from "./session.ts";
+import { COOKIE, ipKey, newKey, normal, parse, signIn } from "./session.ts";
 
 type Purpose = "login" | "link" | "pages";
 /** Signing in asks only who the person is. Page permissions are asked for only by the Page check. */
@@ -28,9 +28,27 @@ export async function appId(e: Env): Promise<string | null> {
 }
 const enabled = async (e: Env) => e.FACEBOOK_LOGIN === "on" && !!e.META_APP_SECRET && !!(await appId(e));
 
+// Cloudflare Workers Builds may deploy the Worker before the additive D1 migration.
+// Mirror 0004 here only for installations without its tables. Never replace existing rows.
+const initialized = new WeakSet<D1Database>();
+async function ensureFacebook(db:D1Database) {
+  if (initialized.has(db)) return;
+  const tables = await db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('facebook_identities','facebook_states','facebook_page_checks')").first<{n:number}>();
+  if (tables?.n !== 3) await db.batch([
+    db.prepare("CREATE TABLE IF NOT EXISTS facebook_identities (facebook_user_id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, display_name TEXT NOT NULL DEFAULT '', linked_at TEXT NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS facebook_states (state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose IN ('login','link','pages')), user_id TEXT REFERENCES users(id) ON DELETE CASCADE, workspace_id TEXT REFERENCES workspaces(id) ON DELETE CASCADE, facebook_user_id TEXT, display_name TEXT, expires_at TEXT NOT NULL, used_at TEXT)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS facebook_page_checks (workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL CHECK (json_valid(data)), checked_at TEXT NOT NULL, PRIMARY KEY (workspace_id, user_id))"),
+  ]);
+  initialized.add(db);
+}
+export async function facebookStorage(c:Context<App>, next:()=>Promise<void>) {
+  await ensureFacebook(c.env.DB);
+  await next();
+}
+
 async function begin(c: Context<App>, purpose: Purpose, user: string | null, ws: string | null) {
   const e = c.env; if (!(await enabled(e))) fail("provider_not_configured", 503); if (await limited(e.DB, `fb:${await ipKey(c)}`, 20, 3600)) fail("rate_limited", 429);
-  const state = randomToken(), browser = randomToken(), config = purpose === "pages" ? e.META_PAGES_CONFIG_ID : e.META_LOGIN_CONFIG_ID;
+  const state = randomToken(), browser = randomToken() + (user ? "." + await sha256(getCookie(c, COOKIE) ?? "") : ""), config = purpose === "pages" ? e.META_PAGES_CONFIG_ID : e.META_LOGIN_CONFIG_ID;
   await e.DB.batch([e.DB.prepare("DELETE FROM facebook_states WHERE expires_at < ?").bind(now()), e.DB.prepare("INSERT INTO facebook_states(state_hash, browser_hash, purpose, user_id, workspace_id, expires_at) VALUES (?,?,?,?,?,?)").bind(await sha256(state), await sha256(browser), purpose, user, ws, new Date(Date.now() + 10 * 60_000).toISOString())]);
   setCookie(c, BROWSER, browser, { httpOnly: true, secure: true, sameSite: "Lax", path: "/", maxAge: 600 }); // Lax: it must come back from facebook.com
   const u = new URL(`https://www.facebook.com/${version(e)}/dialog/oauth`);
@@ -49,27 +67,42 @@ async function exchange(c: Context<App>, code: string): Promise<string> {
   const d = (await r.json().catch(() => ({}))) as { access_token?: string; error?: { code?: number; error_subcode?: number } }; if (!d.access_token) { log("facebook_refused", { step: "exchange", http: r.status, code: d.error?.code ?? null, subcode: d.error?.error_subcode ?? null }); throw new Error("fb_failed"); } return d.access_token;
 }
 
+const tasksFor = (tasks:string[] | null) => tasks ? [...new Set(tasks.map(t => String(t).replace(/^PROFILE_PLUS_/, "")))] : null;
 export interface CheckedPage { id: string; name: string; tasks: string[] | null; scopes: string[] }
-interface Stored { pages: CheckedPage[]; granted: string[]; hidden: number; webhook: { page_id: string; fields: string[] | null } | null }
+interface Stored { truncated?:boolean; pages: CheckedPage[]; granted: string[]; hidden: number; webhook: { page_id: string; fields: string[] | null; profile?:boolean|null } | null }
 async function readPages(e: Env, ws: string, token: string): Promise<Stored> {
   const app = (await appId(e))!, perms = await get<{ data?: { permission: string; status: string }[] }>(e, "me/permissions", token), granted = (perms.data ?? []).filter((p) => p.status === "granted").map((p) => p.permission).filter((p) => PAGE_SCOPES.includes(p));
   // Which Pages each permission covers: the person can pick single Pages in Facebook's dialog.
   const about = await get<{ data?: { app_id?: string; is_valid?: boolean; granular_scopes?: { scope: string; target_ids?: string[] }[] } }>(e, `debug_token?input_token=${encodeURIComponent(token)}`, `${app}|${e.META_APP_SECRET}`, false); if (!about.data?.is_valid || String(about.data.app_id) !== app) throw new Error("fb_failed");
   const only = new Map((about.data.granular_scopes ?? []).filter((g) => g.target_ids).map((g) => [g.scope, g.target_ids!.map(String)])), covers = (scope: string, id: string) => granted.includes(scope) && (only.get(scope)?.includes(id) ?? true);
-  const pages: CheckedPage[] = []; let after = "";
+  const pages: CheckedPage[] = []; let after = "", truncated = false;
   if (granted.includes("pages_show_list")) for (let i = 0; i < 3; i++) { // up to 300 Pages; Page tokens are deliberately not requested
     const r = await get<{ data?: { id: string; name?: string; tasks?: string[] }[]; paging?: { next?: string; cursors?: { after?: string } } }>(e, `me/accounts?fields=id,name,tasks&limit=100${after && `&after=${encodeURIComponent(after)}`}`, token);
-    for (const p of r.data ?? []) pages.push({ id: String(p.id), name: String(p.name ?? "").slice(0, 200), tasks: Array.isArray(p.tasks) ? p.tasks.map(String).slice(0, 20) : null, scopes: PAGE_SCOPES.filter((x) => covers(x, String(p.id))) }); after = r.paging?.next ? r.paging.cursors?.after ?? "" : ""; if (!after) break;
+    for (const p of r.data ?? []) pages.push({ id: String(p.id), name: String(p.name ?? "").slice(0, 200), tasks: Array.isArray(p.tasks) ? tasksFor(p.tasks.slice(0,20)) : null, scopes: PAGE_SCOPES.filter((x) => covers(x, String(p.id))) }); after = r.paging?.next ? r.paging.cursors?.after ?? "" : ""; truncated = !!r.paging?.next; if (!after) break;
   }
-  const seen = new Set(pages.map((p) => p.id)), hidden = new Set([...only.values()].flat().filter((id) => !seen.has(id))).size;
+  const unique = [...new Map(pages.map(p=>[p.id,p])).values()];
+  const seen = new Set(unique.map((p) => p.id)), hidden = new Set([...only.values()].flat().filter((id) => !seen.has(id))).size;
   // For the Page already connected here: is Meta really delivering its messages? Read with the server's own token.
   const conn = await pageFor(e, ws); let webhook: Stored["webhook"] = null;
-  if (conn && seen.has(conn.page_id) && e.META_PAGE_ACCESS_TOKEN) { const r = (await graph(e, `${conn.page_id}/subscribed_apps`, true))?.d as { error?: unknown; data?: { id?: string; subscribed_fields?: string[] }[] } | undefined; webhook = { page_id: conn.page_id, fields: !r || r.error || !r.data ? null : r.data.find((a) => String(a.id) === app)?.subscribed_fields ?? [] }; }
-  return { pages, granted, hidden, webhook };
+  if (conn && seen.has(conn.page_id) && e.META_PAGE_ACCESS_TOKEN) {
+    const [sub,profile] = await Promise.all([
+      graph(e,conn.page_id+"/subscribed_apps?fields=id,subscribed_fields",true),
+      graph(e,conn.page_id+"/messenger_profile?fields=greeting",true)
+    ]);
+    const data = sub?.d as {error?:unknown;data?:{id?:string;subscribed_fields?:string[]}[];paging?:{next?:string}}|undefined;
+    const match = data?.data?.find(a=>String(a.id)===app);
+    const fields = !sub || sub.status!==200 || !data?.data || data.error ? null :
+      match ? match.subscribed_fields ?? null : data.paging?.next ? null : [];
+    webhook = { page_id:conn.page_id, fields, profile:
+      profile?.status===200 && Array.isArray(profile.d.data) && !profile.d.error ? true :
+      [10,190,200].includes(profile?.d.error?.code ?? 0) ? false : null };
+  }
+  return { pages:unique, granted, hidden, webhook, truncated };
 }
 /** What stands between TOB AI and one Page. Empty lists mean nothing is missing on the Facebook side. */
 export function access(p: CheckedPage) {
-  const lack = (scopes: string[], tasks: string[]) => [...scopes.filter((s) => !p.scopes.includes(s)), ...(p.tasks ? tasks.filter((t) => !p.tasks!.includes(t)) : ["TASKS_UNKNOWN"])];
+  const roles = tasksFor(p.tasks);
+  const lack = (scopes: string[], tasks: string[]) => [...scopes.filter((s) => !p.scopes.includes(s)), ...(roles ? tasks.filter((t) => !roles.includes(t)) : ["TASKS_UNKNOWN"])];
   return { read: lack(["pages_messaging", "pages_manage_metadata"], ["MESSAGING", "MODERATE"]), reply: lack(["pages_messaging"], ["MESSAGING"]) };
 }
 
@@ -84,6 +117,9 @@ facebookPublic.get("/callback", async (c) => {
   const home = s?.purpose === "link" ? "/app/settings" : s?.purpose === "pages" ? "/app/connections" : "/login", back = (fb: string, to = home, keep = false) => { if (!keep) deleteCookie(c, BROWSER, { path: "/", secure: true }); return c.redirect(`${to}?fb=${fb}#fb`, 302); }; // "#fb" replaces the "#_=_" Facebook adds
   if (!s) return back("fb_state"); if (c.req.query("error")) return back("fb_cancelled"); const code = c.req.query("code"); if (!code) return back("fb_failed");
   try {
+    // The Strict session cookie is absent on the cross-site return. Its hash was
+    // bound to this one-use browser nonce when the signed-in owner started OAuth.
+    if (s.user_id && !await db.prepare("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires_at>?").bind(browser.split(".")[1] ?? "",s.user_id,now()).first()) return back("fb_state");
     const token = await exchange(c, code), me = await get<{ id?: string; name?: string }>(e, "me?fields=id,name", token); if (!/^\d{1,30}$/.test(me.id ?? "")) return back("fb_failed");
     const id = me.id!, name = String(me.name ?? "").slice(0, 120), owner = (await db.prepare("SELECT user_id FROM facebook_identities WHERE facebook_user_id = ?").bind(id).first<{ user_id: string }>())?.user_id;
     if (s.purpose === "login") {
@@ -126,9 +162,15 @@ export async function facebookPages(c: Context<App>, ws: string, role: string, m
   await db.prepare("DELETE FROM facebook_page_checks WHERE checked_at < ?").bind(new Date(Date.now() - 7 * 864e5).toISOString()).run();
   const r = await db.prepare("SELECT data, checked_at FROM facebook_page_checks WHERE workspace_id = ? AND user_id = ?").bind(ws, c.var.user).first<{ data: string; checked_at: string }>(), conn = await pageFor(c.env, ws); if (!r) return { checked_at: null, pages: [], connected_page: conn?.display_name ?? null };
   const d = JSON.parse(r.data) as Stored;
-  return { checked_at: r.checked_at, granted: d.granted, hidden: d.hidden, connected_page: conn?.display_name ?? null, connected_listed: !conn || d.pages.some((x) => x.id === conn.page_id), pages: d.pages.map((x) => {
+  return { checked_at: r.checked_at, granted: d.granted, hidden: d.hidden, truncated: !!d.truncated, connected_page: conn?.display_name ?? null, connected_listed: !conn || d.pages.some((x) => x.id === conn.page_id), pages: d.pages.map((x) => {
     const on = conn?.page_id === x.id, fields = on && d.webhook?.page_id === x.id ? d.webhook.fields : null; // null: Meta did not say
-    return { id: x.id, name: x.name, tasks: x.tasks, missing: access(x), connected: on, now: on ? { receiving: conn!.status !== "disabled" && !(fields && !fields.includes("messages")), replying: conn!.status === "active" && !!c.env.META_PAGE_ACCESS_TOKEN, webhook_fields: fields, last_inbound_at: conn!.last_inbound_at } : null };
+    const active = conn?.status === "active";
+    const profile = d.webhook?.page_id === x.id ? d.webhook.profile ?? null : null;
+    return { id:x.id, name:x.name, tasks:tasksFor(x.tasks), scopes:x.scopes, missing:access(x), connected:on, now:on ? {
+      receiving: !active ? false : fields?.includes("messages") ?? null,
+      replying: !active || !c.env.META_PAGE_ACCESS_TOKEN ? false : profile,
+      webhook_fields:fields, last_inbound_at:conn!.last_inbound_at
+    } : null };
   }) };
 }
 

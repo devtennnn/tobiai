@@ -8,7 +8,7 @@ import { aiFor, limited, summarize, deferredAI, quotaFor } from "./draft.ts";
 import { transcribeMessage } from "./voice.ts";
 import { insertAll, load, save } from "./store.ts";
 import { blockedBy } from "./channel.ts";
-import { facebookAccount, facebookPages, facebookPublic, facebookRemoval, deletionStatus } from "./facebook.ts";
+import { facebookStorage, facebookAccount, facebookPages, facebookPublic, facebookRemoval, deletionStatus } from "./facebook.ts";
 import { COOKIE, ipKey, json, newKey, normal, parse, signIn } from "./session.ts";
 import { messenger, messengerRoutes, pageFor, pageLive } from "./messenger.ts";
 import { connectionFor, ops, telegramLive, telegramRoutes, webhook } from "./telegram.ts";
@@ -19,6 +19,7 @@ const fail = (code: string, status = 409): never => { throw new SandboxError(cod
 const root = new Hono<App>(), app = root.basePath("/api");
 root.post("/webhooks/telegram", webhook); // machine to machine: authenticated by the secret header, so no origin check
 root.route("/webhooks/meta", messenger);
+root.use("/webhooks/facebook/*",facebookStorage);
 root.post("/webhooks/facebook/:kind{deauthorize|data-deletion}", facebookRemoval); // signed by Meta
 
 app.use("*", async (c, next) => { if (c.req.method !== "GET" && c.req.header("origin") !== new URL(c.req.url).origin) fail("bad_origin", 403); await next(); c.header("cache-control", "no-store"); c.header("x-content-type-options", "nosniff"); });
@@ -29,6 +30,9 @@ app.get("/health", async (c) => { await c.env.DB.prepare("SELECT count(*) FROM w
 app.get("/public/config", (c) => c.json({ error: "not_found" }, 404)); // the page falls back to the draft plans
 app.get("/public/deletion/:code", deletionStatus);
 app.post("/ops/telegram", ops);
+app.use("/auth/facebook/*",facebookStorage);
+app.use("/me/facebook/*",facebookStorage);
+app.use("/w/:ws/facebook/*",facebookStorage);
 app.route("/auth/facebook", facebookPublic);
 app.post("/auth/signup", async (c) => {
   if (await limited(c.env.DB, `signup:${await ipKey(c)}`, 10, 3600)) fail("rate_limited", 429);

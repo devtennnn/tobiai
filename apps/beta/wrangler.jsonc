@@ -7,6 +7,7 @@
   "build": { "command": "([ -x node_modules/.bin/vite ] || npm ci --no-audit --no-fund) && npm run -s build:d1", "cwd": "../.." },
   // Variables set in the dashboard (TELEGRAM_BOT_USERNAME) survive a deploy. Secrets always do.
   "keep_vars": true,
+  "vars": { "FACEBOOK_LOGIN": "on" },
   // Without this, visitors in Cambodia are served from Hong Kong, where Google refuses Gemini calls. Singapore is allowed and close to the database.
   "placement": { "region": "aws:ap-southeast-1" },
   "workers_dev": true,
