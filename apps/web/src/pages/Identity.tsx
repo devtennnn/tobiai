@@ -41,6 +41,16 @@ export function Identity({link=false,join=false,legacy}:{link?:boolean;join?:boo
     if(link) call("GET","/me/identities").then(rows=>setLinked(Object.fromEntries(rows.map((r:{provider:string;address:string})=>[r.provider,r.address])))).catch(()=>setError("network"));
   },[link]);
   const messages:Record<string,string>={
+    google_off:t("មិនទាន់កំណត់ Google Login រួចរាល់។","Google sign-in is not configured."),
+    browser_cookie:t("សូមបើក Cookies ហើយសាកម្ដងទៀតក្នុង Browser ដដែល។","Allow cookies and retry in the same browser."),
+    expired_state:t("សំណើផុតកំណត់។ សូមបើកតែផ្ទាំងមួយ រួចសាកម្ដងទៀត។","This request expired. Retry in one tab."),
+    client_config:t("Google មិនទទួលស្គាល់ការកំណត់កម្មវិធី។ សូមទាក់ទងអ្នកគ្រប់គ្រង។","Google rejected the app credentials. Contact support."),
+    grant:t("កូដ Google មិនមានសុពលភាព។ សូមចាប់ផ្ដើមម្ដងទៀត។","Google rejected the sign-in code. Start again."),
+    redirect_config:t("អាសយដ្ឋានត្រឡប់ពី Google មិនត្រូវគ្នា។","Google redirect address mismatch. Contact support."),
+    exchange:t("មិនអាចប្ដូរកូដចូលគណនីជាមួយ Google បាន។","Could not exchange the sign-in code with Google."),
+    profile:t("មិនអាចទទួលព័ត៌មានគណនីពី Google បាន។","Could not retrieve your Google account details."),
+    unverified:t("សូមប្រើអ៊ីមែលដែល Google បានផ្ទៀងផ្ទាត់។","Use a Google account with a verified email."),
+    storage:t("រក្សាទុកការចូលគណនីមិនបាន។ សូមទាក់ទងអ្នកគ្រប់គ្រង។","Could not save your sign-in. Contact support."),
     invalid_code:t("កូដខុស ឬផុតកំណត់។ សូមពិនិត្យ ឬស្នើកូដថ្មី។","Incorrect or expired code. Check it or request another."),
     rate_limited:t("សូមរង់ចាំបន្តិច រួចសាកម្តងទៀត។","Too many requests. Please wait before retrying."),
     mail_failed:t("ផ្ញើកូដមិនបាន។ សូមសាកម្តងទៀត។","Email delivery failed. Please try again."),

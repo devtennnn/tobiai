@@ -15,7 +15,13 @@ beforeAll(async()=>{
       otp=JSON.parse(String(init.body)).text.slice(0,6);
       return Response.json({id:"mock"});
     }
-    if(url==="https://oauth2.googleapis.com/token")return Response.json({access_token:"access"});
+    if(url==="https://oauth2.googleapis.com/token"){
+      const form=new URLSearchParams(String(init.body));
+      if(new Headers(init.headers).get("content-type")!=="application/x-www-form-urlencoded" || form.get("client_secret")!=="secret") throw Error();
+      if(form.get("code")==="denied") return Response.json({error:"invalid_client",error_description:"private"},{status:401});
+      return Response.json({access_token:form.get("code")==="pilot"?"pilot":"access"});
+    }
+    if(url==="https://openidconnect.googleapis.com/v1/userinfo" && new Headers(init.headers).get("Authorization")==="Bearer pilot")return Response.json({sub:"pilot",email:"pilot@example.com",email_verified:true});
     if(url==="https://openidconnect.googleapis.com/v1/userinfo")return Response.json({sub:"google1",email:"g@example.com",email_verified:verified});
     throw Error();
   });
@@ -64,13 +70,29 @@ it("requires browser-bound Google state and verified account, prevents replay",a
     return "/auth/google/callback?code=mock&state="+url.searchParams.get("state");
   }
   verified=false;
-  expect((await a.api("GET",await begin())).to).toContain("failed");
+  expect((await a.api("GET",await begin())).to).toContain("unverified");
   verified=true;
   const path=await begin();
-  expect((await b.api("GET",path)).to).toContain("failed");
+  expect((await b.api("GET",path)).to).toContain("browser_cookie");
   expect((await a.api("GET",path)).to).toBe("/app");
-  expect((await a.api("GET",path)).to).toContain("failed");
+  expect((await a.api("GET",path)).to).toContain("browser_cookie");
   expect((await a.api("GET","/me/identities")).j).toEqual([{provider:"google",address:"g@example.com"}]);
   await b.api("POST","/auth/email/start",{address:"g@example.com",link:false});
   expect((await b.api("POST","/auth/email/verify",{address:"g@example.com",code:otp})).j.error).toBe("link_first");
+});
+it("reports safe exchange errors and preserves the original account across Google linking",async()=>{
+  const a=browser();
+  await a.api("POST","/auth/signup",{name:"Pilot"});
+  const uid=(await a.api("GET","/me")).j.user_id;
+  async function callback(code:string, link:boolean){
+    const start=await a.api("POST","/auth/google/start",{link});
+    const state=new URL(start.j.url).searchParams.get("state");
+    return (await a.api("GET","/auth/google/callback?code="+code+"&state="+state)).to;
+  }
+  expect(await callback("denied",true)).toBe("/app/settings?google=client_config");
+  expect((await a.api("GET","/me/identities")).j).toEqual([]);
+  expect(await callback("pilot",true)).toBe("/app/settings?google=linked");
+  await a.api("POST","/auth/logout");
+  expect(await callback("pilot",false)).toBe("/app");
+  expect((await a.api("GET","/me")).j.user_id).toBe(uid);
 });

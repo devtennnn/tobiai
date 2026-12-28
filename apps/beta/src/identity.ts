@@ -10,7 +10,7 @@ import { COOKIE, ipKey, parse, signIn } from "./session.ts";
 type C = Context<App>;
 const providers = (e: Env) => ({
   email: !!(e.RESEND_API_KEY && e.AUTH_EMAIL_FROM),
-  google: !!(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET)
+  google: !!(e.GOOGLE_CLIENT_ID?.trim() && e.GOOGLE_CLIENT_SECRET?.trim())
 });
 const schema = [
   "CREATE TABLE IF NOT EXISTS identities(provider TEXT, subject TEXT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, address TEXT NOT NULL, PRIMARY KEY(provider,subject), UNIQUE(user_id,provider))",
@@ -117,32 +117,60 @@ auth.post("/google/start",async c=>{
   const hash=b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
   await challenge(c,state,"google",await sha256(verifier),bound);
   setCookie(c,googleCookie,verifier,options);
-  const params=new URLSearchParams({client_id:c.env.GOOGLE_CLIENT_ID!,redirect_uri:redirect(c),response_type:"code",scope:"openid email",state,code_challenge:hash,code_challenge_method:"S256",prompt:"select_account"});
+  const params=new URLSearchParams({client_id:c.env.GOOGLE_CLIENT_ID!.trim(),redirect_uri:redirect(c),response_type:"code",scope:"openid email",state,code_challenge:hash,code_challenge_method:"S256",prompt:"select_account"});
   return c.json({url:"https://accounts.google.com/o/oauth2/v2/auth?"+params});
 });
 auth.get("/google/callback",async c=>{
   c.header("Referrer-Policy","no-referrer");
+  let back="/login", stage="storage";
+  // Only use fixed, non-sensitive reasons. Never log provider payloads or query strings.
+  const reject=(reason:string)=>{
+    console.warn(JSON.stringify({event:"google_callback",reason}));
+    return c.redirect(back+"?google="+reason);
+  };
   const verifier=getCookie(c,googleCookie), {code,state}=c.req.query();
-  if(!providers(c.env).google || !verifier || !state) return c.redirect("/login?google=failed");
-  const row=await c.env.DB.prepare("DELETE FROM auth_challenges WHERE id=? AND target='google' AND proof=? AND expires>? RETURNING session").bind(await sha256(state),await sha256(verifier),Date.now()).first<{session:string}>();
-  if(!row) return c.redirect("/login?google=failed");
-  deleteCookie(c,googleCookie,{path:"/",secure:true});
-  const back=row.session?"/app/settings":"/login";
-  if(!code) return c.redirect(back+"?google=cancel");
+  if(!providers(c.env).google) return reject("google_off");
+  if(!verifier) return reject("browser_cookie");
+  if(!state) return reject("expired_state");
   try {
-    const res=await fetch("https://oauth2.googleapis.com/token",{method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),body:new URLSearchParams({
-      client_id:c.env.GOOGLE_CLIENT_ID!,client_secret:c.env.GOOGLE_CLIENT_SECRET!,redirect_uri:redirect(c),grant_type:"authorization_code",code,code_verifier:verifier
-    })});
-    if(!res.ok) throw Error();
+    const row=await c.env.DB.prepare("DELETE FROM auth_challenges WHERE id=? AND target='google' AND proof=? AND expires>? RETURNING session").bind(await sha256(state),await sha256(verifier),Date.now()).first<{session:string}>();
+    if(!row) return reject("expired_state");
+    deleteCookie(c,googleCookie,{path:"/",secure:true});
+    back=row.session?"/app/settings":"/login";
+    if(!code) return c.redirect(back+"?google=cancel");
+
+    stage="exchange";
+    const body=new URLSearchParams({
+      client_id:c.env.GOOGLE_CLIENT_ID!.trim(),client_secret:c.env.GOOGLE_CLIENT_SECRET!.trim(),
+      redirect_uri:redirect(c),grant_type:"authorization_code",code,code_verifier:verifier
+    });
+    const res=await fetch("https://oauth2.googleapis.com/token",{
+      method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
+      headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},
+      body:body.toString()
+    });
+    if(!res.ok){
+      const result=await res.json<{error?:string}>().catch(()=>null);
+      switch(result?.error){
+        case "invalid_client":case "unauthorized_client":return reject("client_config");
+        case "invalid_grant":return reject("grant");
+        case "redirect_uri_mismatch":return reject("redirect_config");
+        default:return reject("exchange");
+      }
+    }
     const token=z.object({access_token:z.string().min(1)}).parse(await res.json());
-    const user=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+token.access_token},redirect:"error",signal:AbortSignal.timeout(10000)});
-    if(!user.ok) throw Error();
-    const info=z.object({sub:z.string().min(1),email,email_verified:z.literal(true)}).parse(await user.json());
+    stage="profile";
+    const user=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+token.access_token},redirect:"error",signal:AbortSignal.timeout(15000)});
+    if(!user.ok) return reject(stage);
+    const info=z.object({sub:z.string().min(1),email,email_verified:z.boolean()}).parse(await user.json());
+    if(!info.email_verified) return reject("unverified");
+    stage="storage";
     await finish(c,"google",info.sub,info.email,row.session);
     return c.redirect(row.session?back+"?google=linked":"/app");
   } catch(e) {
     const reason=(e as {code?:string})?.code;
-    return c.redirect(back+"?google="+(reason==="link_first"||reason==="identity_used"?reason:"failed"));
+    if(reason==="link_first"||reason==="identity_used"||reason==="session_changed") return reject(reason);
+    return reject(stage);
   }
 });
 export default auth;
