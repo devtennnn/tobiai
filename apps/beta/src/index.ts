@@ -1,3 +1,4 @@
+import identity, { methods } from "./identity.ts";
 /** Open registration: accounts and saved data on D1, simulated chats, and Telegram Business. One Facebook Page. */
 import { Hono, type Context } from "hono";
 import { getCookie, deleteCookie } from "hono/cookie";
@@ -13,7 +14,7 @@ import { COOKIE, ipKey, json, newKey, normal, parse, signIn } from "./session.ts
 import { messenger, messengerRoutes, pageFor, pageLive } from "./messenger.ts";
 import { connectionFor, ops, telegramLive, telegramRoutes, webhook } from "./telegram.ts";
 
-export interface Env { DB: D1Database; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string; META_APP_ID?: string; META_PAGE_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; GEMINI_CALLS_PER_WORKSPACE?: string; FACEBOOK_LOGIN?: string; META_LOGIN_CONFIG_ID?: string; META_PAGES_CONFIG_ID?: string }
+export interface Env { GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string; RESEND_API_KEY?: string; AUTH_EMAIL_FROM?: string; DB: D1Database; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; GEMINI_CALLS_PER_DAY?: string; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_WEBHOOK_SECRET?: string; META_VERIFY_TOKEN?: string; META_PAGE_ID?: string; META_APP_SECRET?: string; META_APP_ID?: string; META_PAGE_ACCESS_TOKEN?: string; META_GRAPH_VERSION?: string; GEMINI_CALLS_PER_WORKSPACE?: string; FACEBOOK_LOGIN?: string; META_LOGIN_CONFIG_ID?: string; META_PAGES_CONFIG_ID?: string }
 export type App = { Bindings: Env; Variables: { user: string } };
 const fail = (code: string, status = 409): never => { throw new SandboxError(code, status); }, now = () => new Date().toISOString();
 const root = new Hono<App>(), app = root.basePath("/api");
@@ -34,6 +35,7 @@ app.use("/auth/facebook/*",facebookStorage);
 app.use("/me/facebook/*",facebookStorage);
 app.use("/w/:ws/facebook/*",facebookStorage);
 app.route("/auth/facebook", facebookPublic);
+app.route("/auth", identity);
 app.post("/auth/signup", async (c) => {
   if (await limited(c.env.DB, `signup:${await ipKey(c)}`, 10, 3600)) fail("rate_limited", 429);
   const b = await parse(c, z.object({ name: z.string().trim().min(1).max(60) }));
@@ -56,6 +58,7 @@ app.get("/me", async (c) => {
   return c.json({ user_id: uid, email: "", platform_admin: false, profile: u!.results[0], workspaces: w!.results.map((x: any) => { const d = JSON.parse(x.data); return { id: x.id, role: x.role, name: d.name, is_demo: false, onboarding: d.onboarding }; }) });
 });
 app.route("/me/facebook", facebookAccount);
+app.get("/me/identities", methods);
 app.patch("/me", async (c) => { const b = await parse(c, z.object({ display_name: z.string().trim().max(120) })); await c.env.DB.prepare("UPDATE users SET display_name = ? WHERE id = ?").bind(b.display_name, c.var.user).run(); return c.json({ ok: true }); });
 app.post("/workspaces", async (c) => {
   const b = await parse(c, WorkspaceCreate), db = c.env.DB, n = await db.prepare("SELECT count(*) n FROM members WHERE user_id = ?").bind(c.var.user).first<{ n: number }>(); if (n!.n >= 3) fail("beta_limit");

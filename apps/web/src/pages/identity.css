@@ -1,0 +1,46 @@
+.gate{min-height:100dvh;display:grid;grid-template-columns:1fr 1fr;background:white;padding:16px}
+.sky{isolation:isolate;position:relative;overflow:hidden;border-radius:30px;background:radial-gradient(ellipse at 60% 38%,#967cff 0%,#633dea 45%,#39219c 90%);display:flex;align-items:center;justify-content:center;flex-direction:column;color:white;text-align:center;padding:32px}
+.sky:before{content:"";position:absolute;inset:0;background:radial-gradient(#ffffff36 .8px,transparent 1px) 0 0/20px 20px;mask-image:linear-gradient(#000,transparent 78%);z-index:-1}
+.sky h2{color:white;font-size:clamp(24px,2.5vw,44px);margin:48px 0 8px;line-height:1.5}
+.sky p{max-width:410px;color:#f4efff;font-size:17px}
+.orbit{position:relative;width:min(32vw,45vh,436px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;border:1px solid #ffffff42;box-shadow:0 0 0 46px #ffffff06,0 0 0 47px #ffffff16}
+.orbit:before,.orbit:after{content:"";position:absolute;inset:12%;border-radius:50%;background:#ffffff0b;border:1px solid #ffffff40;z-index:-1}
+.orbit:after{inset:24%;background:linear-gradient(160deg,#fff,#d6caff);box-shadow:0 28px 50px #29118766,inset 0 -8px 5px #987de59c,inset 0 3px 4px white}
+.orbit img{width:35%;height:auto;transform:rotate(-8deg);filter:drop-shadow(0 8px 6px #694eda55)}
+.orbit .badge-ch{position:absolute;width:18%;height:18%;border:4px solid white;box-shadow:0 10px 24px #23146d4a}
+.orbit .badge-ch svg{width:76%;height:76%}
+.orbit .telegram{right:0;top:14%;transform:rotate(9deg)}
+.orbit .messenger{left:-3%;top:60%;transform:rotate(-12deg)}
+.orbit i{position:absolute;top:7%;left:18%;font:44px system-ui;color:#ffe793}
+.orbit i+i{top:92%;left:46%;font-size:30px;color:white}
+.orbit span:last-child{position:absolute;bottom:9%;right:6%;border-radius:22px 22px 4px;background:#fff;color:#734bea;letter-spacing:3px;font:bold 24px system-ui;padding:3px 12px;transform:rotate(9deg)}
+.gate-main{display:flex;flex-direction:column;justify-content:space-between;padding:18px 6% 10px;gap:26px;min-width:0}
+.gate-main header{display:flex;align-items:center;justify-content:space-between}
+.gate-main footer{text-align:center;font-size:14px;color:var(--muted)}
+.gate-main footer a{color:inherit;padding:6px;text-decoration:none}
+.gate-body{width:min(100%,408px);margin:auto}
+.methods,.methods form{display:grid;gap:13px;overflow-wrap:anywhere;min-width:0}
+.methods>*{min-width:0}
+.methods h1{font-size:clamp(24px,2.25vw,34px);line-height:1.5;letter-spacing:0;color:var(--ink);margin:0}
+.methods h1+p{margin:-8px 0 12px}
+.methods label{font-size:15px;font-weight:600}
+.methods input{width:100%;border:1px solid #d8d6e5;min-height:52px;padding:12px 16px;border-radius:13px;font-weight:400;font-size:16px;margin-top:6px}
+.methods .btn{border-radius:13px;min-height:50px;font-weight:600;font-size:16px}
+.methods .social-id{background:white;color:#231f39;border:1px solid #dcdbe8;box-shadow:0 2px 3px #21145505;gap:10px}
+.methods .social-id:hover{background:#f8f7ff;border-color:#b6abdf}
+.id-f{display:inline-block;background:#1877f2;color:white;width:20px;height:20px;border-radius:50%;font:bold 22px/25px Arial;overflow:hidden}
+.id-or{display:flex;align-items:center;gap:16px;font-size:14px;color:var(--muted)}
+.id-or:before,.id-or:after{content:"";height:1px;flex:1;background:var(--line)}
+.plain-id,.id-switch{background:none;border:none;color:var(--muted);font-size:15px;text-align:center;padding:6px 0}
+.plain-id:hover{color:var(--violet);text-decoration:underline}
+.id-switch a{font-weight:600;text-decoration:none}
+@media(max-width:840px){
+.gate{display:block;padding:0;background:radial-gradient(ellipse at 50% -18%,#e5deff,transparent 45%),white}
+.gate-main{min-height:100dvh;padding:calc(18px + var(--top)) 6% calc(14px + var(--bottom))}
+.sky{display:none}
+.methods h1,.methods h1+p{text-align:center}
+.methods h1{font-size:clamp(22px,6vw,28px)}
+}
+.methods .id-primary .social-id{background:#1661cd;color:white;border-color:#1661cd}
+.methods .id-primary .id-f{color:#1661cd;background:white}
+.methods .btn:disabled{cursor:not-allowed;opacity:.66}

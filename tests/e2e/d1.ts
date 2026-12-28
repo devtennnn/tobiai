@@ -34,7 +34,7 @@ async function ui() {
     await p.getByRole("button",{name:"ចូលដោយ Facebook"}).waitFor();
     ok(await p.getByRole("button",{name:"ចូលដោយ Facebook"}).isVisible(),"Facebook login is available beside the key");
     await p.unroute("**/api/auth/facebook");
-    await p.goto(`${B}/signup`); await p.getByLabel("ឈ្មោះ").fill("សាក"); ok(await p.locator("form input").count() === 1, "only a name is required"); await p.getByRole("button", { name: "បង្កើតគណនី" }).click(); await p.getByText("រក្សាទុកសោរបស់អ្នក").waitFor(); await p.screenshot({ path: join(OUT, "d1-key.png") }); await p.getByRole("button", { name: /ខ្ញុំរក្សាទុកហើយ/ }).click();
+    await p.goto(`${B}/signup`); await p.getByRole("button",{name:/បង្កើតគណនីដោយប្រើសោ/}).click(); await p.getByLabel("ឈ្មោះ").fill("សាក"); ok(await p.locator("form input").count() === 1, "only a name is required"); await p.getByRole("button", { name: "បង្កើតគណនី" }).click(); await p.getByText("រក្សាទុកសោរបស់អ្នក").waitFor(); await p.screenshot({ path: join(OUT, "d1-key.png") }); await p.getByRole("button", { name: /ខ្ញុំរក្សាទុកហើយ/ }).click();
     await p.getByLabel("ឈ្មោះអាជីវកម្ម").fill("សណ្ឋាគារសាក"); await p.getByRole("button", { name: "បង្កើត និងបន្ត" }).click(); await p.getByText("2. បុគ្គលិកលក្ខណៈ AI").waitFor(); for (const step of ["3.", "4.", "5.", "6."]) { await p.getByRole("button", { name: "បន្ត", exact: true }).click(); await p.locator("h2", { hasText: step }).waitFor(); }
     ok(await p.getByRole("button",{name:"បើកការឆ្លើយស្វ័យប្រវត្តិ"}).count() === 0, "no unavailable mode at onboarding");
     await p.getByRole("button", { name: /AI ព្រាង/ }).click(); await p.getByRole("button", { name: "ទៅផ្ទាំងគ្រប់គ្រង" }).click(); await p.locator(".greet").waitFor();
