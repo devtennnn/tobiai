@@ -8,6 +8,7 @@ import { limited } from "./draft.ts";
 import { COOKIE, ipKey, parse, signIn } from "./session.ts";
 
 type C = Context<App>;
+// Workers without fetch_redirect_error require manual. Each provider call rejects non-2xx responses.
 const providers = (e: Env) => ({
   email: !!(e.RESEND_API_KEY && e.AUTH_EMAIL_FROM),
   google: !!(e.GOOGLE_CLIENT_ID?.trim() && e.GOOGLE_CLIENT_SECRET?.trim())
@@ -87,7 +88,7 @@ auth.post("/email/start",async c=>{
   await challenge(c,id,address,await sha256(id+code),bound);
   const sent=await fetch("https://api.resend.com/emails",{
     method:"POST", headers:{Authorization:"Bearer "+c.env.RESEND_API_KEY,"Content-Type":"application/json"},
-    signal:AbortSignal.timeout(10000),redirect:"error",
+    signal:AbortSignal.timeout(10000),redirect:"manual",
     body:JSON.stringify({from:c.env.AUTH_EMAIL_FROM,to:[address],subject:"TOB AI · លេខកូដបញ្ជាក់ / Verification code",text:code+"\n\nលេខកូដនេះមានសុពលភាព ១០ នាទី។ កុំផ្ញើវាទៅអ្នកដទៃ។\nYour TOB AI verification code expires in 10 minutes. Never share it. If you did not request this, ignore this email."})
   }).catch(()=>null);
   if(!sent?.ok) return fail("mail_failed",502);
@@ -145,7 +146,7 @@ auth.get("/google/callback",async c=>{
       redirect_uri:redirect(c),grant_type:"authorization_code",code,code_verifier:verifier
     });
     const res=await fetch("https://oauth2.googleapis.com/token",{
-      method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
+      method:"POST",redirect:"manual",signal:AbortSignal.timeout(15000),
       headers:{"Content-Type":"application/x-www-form-urlencoded",Accept:"application/json"},
       body:body.toString()
     });
@@ -160,7 +161,7 @@ auth.get("/google/callback",async c=>{
     }
     const token=z.object({access_token:z.string().min(1)}).parse(await res.json());
     stage="profile";
-    const user=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+token.access_token},redirect:"error",signal:AbortSignal.timeout(15000)});
+    const user=await fetch("https://openidconnect.googleapis.com/v1/userinfo",{headers:{Authorization:"Bearer "+token.access_token},redirect:"manual",signal:AbortSignal.timeout(15000)});
     if(!user.ok) return reject(stage);
     const info=z.object({sub:z.string().min(1),email,email_verified:z.boolean()}).parse(await user.json());
     if(!info.email_verified) return reject("unverified");

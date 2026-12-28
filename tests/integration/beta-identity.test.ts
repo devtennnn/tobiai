@@ -11,6 +11,7 @@ beforeAll(async()=>{
   for (const f of readdirSync("apps/beta/migrations").sort()) await env.DB.batch(readFileSync(`apps/beta/migrations/${f}`, "utf8").replace(/^--.*$/gm, "").split(/;\s*$/m).map((x) => x.trim()).filter(Boolean).map((x) => env.DB.prepare(x)));
 
   vi.stubGlobal("fetch",async(url:string,init:RequestInit)=>{
+    if(init.redirect!=="manual") throw Error("Provider calls must disable redirects using the supported Worker mode");
     if(url==="https://api.resend.com/emails"){
       otp=JSON.parse(String(init.body)).text.slice(0,6);
       return Response.json({id:"mock"});
